@@ -50,4 +50,11 @@ You are writing a Devvit web application that will be executed on Reddit.com.
 - You may find code that references blocks or `@devvit/public-api` while building a feature. Do NOT use this code as this project is configured to use Devvit web only.
 - Whenever you add an endpoint for a new menu item action, ensure that you've added the corresponding mapping to `devvit.json` so that it is properly registered
 
+## Permanent Project Context Rule (`OLYMPULSE_PROJECT_CONTEXT.md`)
+
+- **Before every task:** Read relevant sections of `C:\OLYMPULSE\OLYMPULSE_PROJECT_CONTEXT.md`, inspect `git status` and the current repository state, and check for conflicts with existing architecture or decisions.
+- **After every task that changes project state** (source files, frontend/backend/shared architecture, features, gameplay/physics/AI/controls, 3D assets/textures, configuration/dependencies/scripts, milestones/tests, bugs/limitations, or roadmap/priorities): Update `C:\OLYMPULSE\OLYMPULSE_PROJECT_CONTEXT.md` concisely and accurately across the relevant sections (preserving history, never overwriting with a generic summary, distinguishing implemented vs. tested vs. manually verified vs. planned, never claiming unverified results, never committing/pushing without instruction, never adding secrets, and never touching unrelated production files just for docs).
+- **Mandatory final response line:** End every future response with:
+  - `**Project context updated:** Yes/No` (listing which sections were updated if Yes, or why if No).
+
 Docs: https://developers.reddit.com/docs/llms.txt.

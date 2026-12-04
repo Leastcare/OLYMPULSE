@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "../dist/types/test",
+    "tsBuildInfoFile": "../dist/types/test/tsconfig.tsbuildinfo",
+    "types": ["node"],
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": "../src"
+  },
+  "include": [
+    "../src/**/*.test.ts",
+    "../src/client/module.d.ts",
+    "../src/client/config/**/*.ts",
+    "../src/client/engine/**/*.ts",
+    "../src/client/three/**/*.ts",
+    "../src/client/types/**/*.ts",
+    "../src/shared/**/*.ts"
+  ],
+  "exclude": []
+}

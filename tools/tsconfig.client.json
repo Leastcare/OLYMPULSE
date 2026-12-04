@@ -4,10 +4,11 @@
     "outDir": "../dist/types/client",
     "tsBuildInfoFile": "../dist/types/client/tsconfig.tsbuildinfo",
     "customConditions": ["browser"],
+    "rewriteRelativeImportExtensions": true,
     "rootDir": "../src/client"
   },
   "include": ["../src/client/**/*"],
-  "exclude": [],
+  "exclude": ["../src/client/**/*.test.ts"],
   "references": [
     {
       "path": "./tsconfig.shared.json"
