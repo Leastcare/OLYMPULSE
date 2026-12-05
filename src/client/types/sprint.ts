@@ -1,5 +1,8 @@
 import type {
+  AthleteAttributes,
+  AthleteId,
   AthleteIdentity,
+  AthletePhysicsModifiers,
   AthletePose,
   CountdownStep,
   DifficultyConfig,
@@ -16,7 +19,10 @@ import type {
 } from '../../shared/olympulse';
 
 export type {
+  AthleteAttributes,
+  AthleteId,
   AthleteIdentity,
+  AthletePhysicsModifiers,
   AthletePose,
   CountdownStep,
   DifficultyConfig,
@@ -137,6 +143,7 @@ export type SprintHudSnapshot = {
   playerRank: number;
   totalRacers: number;
   playerFinished: boolean;
+  playerFinishTimeMs: number | null;
   racers: readonly RacerRenderState[];
   raceResult: RaceResult | null;
 

@@ -101,12 +101,21 @@ const DEFAULT_STYLE: CharacterAnimationStyle = {
   headBobScale: 1.0,
 };
 
+const resolveLegacyAthleteKey = (racerId: string): string => {
+  if (racerId.includes('volt')) return 'cpu-volt';
+  if (racerId.includes('terra')) return 'cpu-terra';
+  if (racerId.includes('aether')) return 'cpu-aether';
+  return 'player-1';
+};
+
 export const getCharacterAppearance = (racerId: string): CharacterAppearance =>
-  CHARACTER_APPEARANCES[racerId] ?? DEFAULT_APPEARANCE;
+  CHARACTER_APPEARANCES[resolveLegacyAthleteKey(racerId)] ??
+  DEFAULT_APPEARANCE;
 
 export const getCharacterAnimationStyle = (
   racerId: string
-): CharacterAnimationStyle => CHARACTER_STYLES[racerId] ?? DEFAULT_STYLE;
+): CharacterAnimationStyle =>
+  CHARACTER_STYLES[resolveLegacyAthleteKey(racerId)] ?? DEFAULT_STYLE;
 
 export type PoseTargets = {
   pelvisY: number;

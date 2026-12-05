@@ -1,15 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import type { RosterTeamId } from '../three/rosterModelSpec';
 import { StadiumSceneController } from '../three/StadiumSceneController';
 import type { RaceRenderSnapshot } from '../types/sprint';
 
 type ThreeSprintViewportProps = {
   renderSnapshotRef: RefObject<RaceRenderSnapshot>;
+  className?: string;
+  onPortraitsReady?: (portraits: Partial<Record<RosterTeamId, string>>) => void;
   onFallbackTo2D: (reason: string) => void;
 };
 
 export const ThreeSprintViewport = ({
   renderSnapshotRef,
+  className = 'h-56 sm:h-72',
+  onPortraitsReady,
   onFallbackTo2D,
 }: ThreeSprintViewportProps) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -30,6 +35,11 @@ export const ThreeSprintViewport = ({
             setAssetsReady(true);
           }
         },
+        onPortraitsReady: (portraits) => {
+          if (active && onPortraitsReady) {
+            onPortraitsReady(portraits);
+          }
+        },
         onFallbackTo2D,
       });
     } catch (error) {
@@ -43,10 +53,10 @@ export const ThreeSprintViewport = ({
       active = false;
       controller?.dispose();
     };
-  }, [onFallbackTo2D, renderSnapshotRef]);
+  }, [onFallbackTo2D, onPortraitsReady, renderSnapshotRef]);
 
   return (
-    <div className="relative h-56 w-full touch-none bg-slate-950 sm:h-72">
+    <div className={`relative w-full touch-none bg-slate-950 ${className}`}>
       <div
         ref={containerRef}
         className="h-full w-full"

@@ -14,8 +14,16 @@ import {
   getCharacterAnimationStyle,
   getCharacterAppearance,
 } from './buildAthleteRig.ts';
-import { getLaneCenterX, LANE_WIDTH } from './buildStadium.ts';
-import { computeBroadcastCameraTargets } from './cameraRig.ts';
+import {
+  createInitialFinishTapeState,
+  getLaneCenterX,
+  LANE_WIDTH,
+  stepFinishTapeState,
+} from './buildStadium.ts';
+import {
+  computeBroadcastCameraTargets,
+  resolveAuthoritativeWinner,
+} from './cameraRig.ts';
 import { REQUIRED_ROSTER_CLIPS } from './mixamoAnimationMap.ts';
 import {
   classifyRosterMaterialRole,
@@ -167,11 +175,39 @@ void describe('Stage 4C Final 3D Athletes, Sprint Biomechanics & Camera', () => 
       ],
     });
 
+    const playerLaneX = getLaneCenterX(HUMAN_DEFAULT_LANE);
+
+    // Stage A: Intro sequence (low behind blocks -> wide stadium establishing -> behind NOVA)
+    const introLow = computeBroadcastCameraTargets(
+      makeSnapshot('idle', 0),
+      1.8,
+      768,
+      { introElapsedSec: 0.5 }
+    );
+    const introWide = computeBroadcastCameraTargets(
+      makeSnapshot('idle', 0),
+      1.8,
+      768,
+      { introElapsedSec: 4.2 }
+    );
+    const introSettled = computeBroadcastCameraTargets(
+      makeSnapshot('idle', 0),
+      1.8,
+      768,
+      { introElapsedSec: 8.2 }
+    );
+    assert.ok(introLow.position[1] < 1.1);
+    assert.ok(introWide.position[1] > 3.5 && introWide.position[0] > 4.5);
+    assert.ok(Math.abs(introSettled.position[0] - playerLaneX) < 0.01);
+
     const startCam = computeBroadcastCameraTargets(
       makeSnapshot('countdown', 0),
       1.8,
       768
     );
+    assert.equal(startCam.position[0], playerLaneX);
+
+    // Stage B: Genuine third-person chase camera directly behind NOVA looking forward (-Z)
     const earlyDriveCam = computeBroadcastCameraTargets(
       makeSnapshot('running', 15),
       1.8,
@@ -187,30 +223,51 @@ void describe('Stage 4C Final 3D Athletes, Sprint Biomechanics & Camera', () => 
       1.8,
       768
     );
-    const resultsCam = computeBroadcastCameraTargets(
-      makeSnapshot('finished', 100),
-      1.8,
-      768
-    );
 
-    // Camera travels substantially down the -Z track as the race progresses
+    assert.equal(earlyDriveCam.position[0], playerLaneX);
+    assert.equal(midDriveCam.position[0], playerLaneX);
+    assert.ok(midDriveCam.lookAt[2] < midDriveCam.position[2]);
     assert.ok(earlyDriveCam.position[2] < startCam.position[2] - 10);
     assert.ok(midDriveCam.position[2] < earlyDriveCam.position[2] - 25);
     assert.ok(finishCam.position[2] < midDriveCam.position[2] - 35);
-    assert.ok(resultsCam.lookAt[2] < -100);
 
-    // Pack spread pulls camera out on X so all competitors stay visible
-    const tightPackCam = computeBroadcastCameraTargets(
-      makeSnapshot('running', 40, 40),
-      1.8,
-      768
+    // Stage C: Authoritative winner selection & finish camera tracking (CPU win vs NOVA win)
+    const cpuWinSnap = makeSnapshot('finished', 100);
+    assert.equal(resolveAuthoritativeWinner(cpuWinSnap.racers)?.racerId, 'cpu-volt');
+    const cpuWinnerCam = computeBroadcastCameraTargets(cpuWinSnap, 1.8, 768, {
+      postFinishElapsedSec: 2.5,
+      visualDistancesByRacerId: new Map([
+        ['cpu-volt', 104.1],
+        [HUMAN_PLAYER_IDENTITY.id, 102.8],
+      ]),
+    });
+    assert.ok(cpuWinnerCam.lookAt[0] < 0);
+    assert.ok(Math.abs(cpuWinnerCam.lookAt[0] - getLaneCenterX(1) * 0.95) < 0.15);
+    assert.ok(cpuWinnerCam.position[2] >= -107.1);
+    assert.ok(cpuWinnerCam.lookAt[2] < -100);
+
+    // When NOVA beats CPU VOLT, winner camera frames NOVA instead of CPU
+    const baseRacers = cpuWinSnap.racers;
+    const novaFirstRacers = baseRacers.map((r) =>
+      r.racerId === HUMAN_PLAYER_IDENTITY.id
+        ? { ...r, finishTimeMs: 31200 }
+        : { ...r, finishTimeMs: 31800 }
     );
-    const widePackCam = computeBroadcastCameraTargets(
-      makeSnapshot('running', 40, 50),
-      1.8,
-      768
+    const novaWinSnap: RaceRenderSnapshot = {
+      ...cpuWinSnap,
+      racers: novaFirstRacers,
+    };
+    assert.equal(
+      resolveAuthoritativeWinner(novaWinSnap.racers)?.racerId,
+      HUMAN_PLAYER_IDENTITY.id
     );
-    assert.ok(widePackCam.position[0] > tightPackCam.position[0]);
+    const novaWinnerCam = computeBroadcastCameraTargets(novaWinSnap, 1.8, 768, {
+      postFinishElapsedSec: 2.5,
+    });
+    assert.ok(
+      Math.abs(novaWinnerCam.lookAt[0] - playerLaneX * 0.95) <
+        Math.abs(cpuWinnerCam.lookAt[0] - playerLaneX * 0.95)
+    );
 
     // Compact mobile viewport (width 390, aspect 1.74) still uses mobile FOV framing
     const mobileCam = computeBroadcastCameraTargets(
@@ -277,5 +334,116 @@ void describe('Stage 4C Final 3D Athletes, Sprint Biomechanics & Camera', () => 
         ),
       /missing required bone/
     );
+  });
+
+  void it('breaks the finish ribbon once on first finisher cross, frames lineup, and tracks any selected athlete', () => {
+    const cpuVolt = CPU_ROSTER[0];
+    const cpuTerra = CPU_ROSTER[1];
+    assert.ok(cpuVolt && cpuTerra);
+
+    let tape = createInitialFinishTapeState();
+    const runSnap: RaceRenderSnapshot = {
+      raceId: 'ribbon-test',
+      eventId: 'sprint-100m',
+      difficultyId: 'intermediate',
+      status: 'running',
+      countdownStep: 'set',
+      elapsedMs: 25000,
+      phase: 'finish',
+      leaderDistanceMeters: 98,
+      primaryRacerId: cpuVolt.identity.id,
+      racers: [
+        {
+          racerId: cpuVolt.identity.id,
+          identity: { ...cpuVolt.identity, controller: 'human' },
+          lane: 1,
+          distanceMeters: 98,
+          normalizedProgress: 0.98,
+          velocityMps: 4.1,
+          speedRatio: 0.82,
+          pose: 'burst',
+          strideFrequencyHz: 4.1,
+          staminaRatio: 0.6,
+          isExhausted: false,
+          burstActive: true,
+          activeBurstPower: 0.9,
+          burstChargeRatio: 0.5,
+          finished: false,
+          finishTimeMs: null,
+        },
+        {
+          racerId: cpuTerra.identity.id,
+          identity: cpuTerra.identity,
+          lane: 3,
+          distanceMeters: 96,
+          normalizedProgress: 0.96,
+          velocityMps: 3.9,
+          speedRatio: 0.78,
+          pose: 'sprint',
+          strideFrequencyHz: 3.8,
+          staminaRatio: 0.7,
+          isExhausted: false,
+          burstActive: false,
+          activeBurstPower: 0,
+          burstChargeRatio: 0.6,
+          finished: false,
+          finishTimeMs: null,
+        },
+      ],
+    };
+
+    // Intact before crossing
+    tape = stepFinishTapeState(tape, runSnap, 0.016);
+    assert.equal(tape.broken, false);
+    assert.equal(tape.leftDroopRad, 0);
+
+    // VOLT selected as player -> third-person chase cam tracks Lane 1 X (-2.4m), not hardcoded NOVA Lane 2
+    const voltChaseCam = computeBroadcastCameraTargets(runSnap, 1.77, 1280);
+    assert.equal(voltChaseCam.position[0], getLaneCenterX(1));
+
+    const [voltRacer, terraRacer] = runSnap.racers;
+    assert.ok(voltRacer && terraRacer);
+
+    // First finisher (VOLT) breaks the ribbon once
+    const firstCrossSnap: RaceRenderSnapshot = {
+      ...runSnap,
+      leaderDistanceMeters: 100,
+      racers: [
+        { ...voltRacer, distanceMeters: 100, finished: true, finishTimeMs: 25400 },
+        terraRacer,
+      ],
+    };
+    tape = stepFinishTapeState(tape, firstCrossSnap, 0.05);
+    assert.equal(tape.broken, true);
+    assert.equal(tape.brokenByRacerId, cpuVolt.identity.id);
+
+    // Subsequent finisher crossing must NOT re-trigger or swap brokenByRacerId
+    const secondCrossSnap: RaceRenderSnapshot = {
+      ...firstCrossSnap,
+      status: 'finished',
+      racers: [
+        { ...voltRacer, distanceMeters: 100, finished: true, finishTimeMs: 25400 },
+        { ...terraRacer, distanceMeters: 100, finished: true, finishTimeMs: 25950 },
+      ],
+    };
+    for (let i = 0; i < 40; i++) {
+      tape = stepFinishTapeState(tape, secondCrossSnap, 0.08);
+    }
+    assert.equal(tape.brokenByRacerId, cpuVolt.identity.id);
+    assert.ok(tape.leftSwingYawRad > 0.6 && tape.rightDroopRad > 0.8);
+    assert.ok(tape.fadeOpacity < 0.5);
+
+    // Camera transitions smoothly into centered 4-athlete lineup view after all finishers react
+    const lineupCam = computeBroadcastCameraTargets(secondCrossSnap, 1.77, 1280, {
+      postFinishElapsedSec: 9.0,
+      allFinishedElapsedSec: 8.6,
+    });
+    assert.ok(Math.abs(lineupCam.position[0]) < 0.01);
+    assert.ok(Math.abs(lineupCam.lookAt[0]) < 0.01);
+
+    // Resetting to idle restores intact finish ribbon
+    tape = stepFinishTapeState(tape, { ...secondCrossSnap, status: 'idle' }, 0.016);
+    assert.equal(tape.broken, false);
+    assert.equal(tape.fadeOpacity, 1);
   });
 });

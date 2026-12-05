@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  ATHLETE_IDS,
+  buildHeatRoster,
   CPU_ROSTER,
   HUMAN_DEFAULT_LANE,
   HUMAN_PLAYER_IDENTITY,
@@ -190,5 +192,80 @@ void describe('Stage 3 CPU Opponents & 4-Lane Heat', () => {
       `Expected Easy CPUs (${easyAvg}) slower than Intermediate (${midAvg})`
     );
     assert.ok(hardAvg <= midAvg + 1000);
+  });
+
+  void it('supports selecting each of the four athletes with CPU AI restricted to the other three lanes', () => {
+    const cfg = getDifficultyConfig('intermediate');
+    for (const selectedId of ATHLETE_IDS) {
+      const heat = buildHeatRoster(selectedId);
+      const { racers: cpuRacers, plans } = createCpuRacersAndPlans(
+        heat.cpuConfigs,
+        cfg,
+        303
+      );
+      const playerRacer = createInitialRacerState(
+        heat.playerIdentity,
+        heat.playerLane,
+        1
+      );
+      const racers = [playerRacer, ...cpuRacers].sort((a, b) => a.lane - b.lane);
+
+      let session = startSessionCountdown({
+        difficultyId: 'intermediate',
+        seed: 303,
+        racers,
+        primaryRacerId: heat.playerIdentity.id,
+      });
+
+      while (session.status === 'countdown') {
+        session = stepRaceSession(session, 1000 / 60);
+      }
+
+      // Advance 600ms letting CPU AI react, without human input -> player stays untouched in blocks
+      for (let step = 0; step < 36; step++) {
+        session = applyCpuDecisions(session, plans);
+        session = stepRaceSession(session, 1000 / 60);
+      }
+
+      const untouchedPlayer = getPrimaryRacer(session);
+      assert.equal(untouchedPlayer.identity.team.id, selectedId);
+      assert.equal(untouchedPlayer.lane, heat.playerLane);
+      assert.equal(untouchedPlayer.startReactionPending, true);
+      assert.equal(untouchedPlayer.isSprinting, false);
+
+      // Now drive player via ACTION_PRESS + SPRINT_HOLD and confirm all 4 complete cleanly
+      session = applyRaceInputEvent(
+        session,
+        createRaceInputEvent(
+          heat.playerIdentity.id,
+          session.elapsedMs,
+          'ACTION_PRESS'
+        )
+      );
+      session = applyRaceInputEvent(
+        session,
+        createRaceInputEvent(
+          heat.playerIdentity.id,
+          session.elapsedMs,
+          'SPRINT_HOLD'
+        )
+      );
+      for (let step = 0; step < 3600 && session.status === 'running'; step++) {
+        session = applyCpuDecisions(session, plans);
+        session = stepRaceSession(session, 1000 / 60);
+      }
+
+      assert.equal(session.status, 'finished');
+      const result = buildRaceResult(session);
+      assert.equal(result.standings.length, 4);
+      assert.equal(
+        result.standings.filter((s) => s.identity.controller === 'human').length,
+        1
+      );
+      assert.equal(
+        result.standings.filter((s) => s.identity.controller === 'cpu').length,
+        3
+      );
+    }
   });
 });

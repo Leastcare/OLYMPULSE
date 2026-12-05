@@ -1,16 +1,35 @@
 @import 'tailwindcss';
 
+:root {
+  --op-bg: #080b10;
+  --op-surface: #10151e;
+  --op-surface-elevated: #171e2b;
+  --op-border: rgba(226, 232, 240, 0.12);
+  --op-border-strong: rgba(249, 115, 22, 0.55);
+  --op-text-primary: #f5f7fa;
+  --op-text-secondary: #94a3b8;
+  --op-accent: #f97316;
+  --op-gold: #d4a72c;
+}
+
 @keyframes pop {
   0% {
-    transform: scale(0.9);
-    opacity: 0.45;
-  }
-  60% {
-    transform: scale(1.04);
-    opacity: 1;
+    transform: translateY(4px) scale(0.97);
+    opacity: 0;
   }
   100% {
-    transform: scale(1);
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes broadcastSlide {
+  0% {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0);
     opacity: 1;
   }
 }
@@ -49,7 +68,11 @@
 }
 
 .animate-pop {
-  animation: pop 180ms ease-out;
+  animation: pop 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-broadcast-in {
+  animation: broadcastSlide 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .animate-stride {

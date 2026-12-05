@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import {
-  CPU_ROSTER,
-  HUMAN_DEFAULT_LANE,
-  HUMAN_PLAYER_IDENTITY,
+  buildHeatRoster,
+  DEFAULT_SELECTED_ATHLETE_ID,
 } from '../config/athletes';
 import {
   DEFAULT_DIFFICULTY_ID,
   getDifficultyConfig,
 } from '../config/difficulty';
+import {
+  canDedicatedBurstButtonActivate,
+  shouldSprintButtonTriggerStartAction,
+} from '../config/responsiveLayout';
 import { applyCpuDecisions, createCpuRacersAndPlans } from '../engine/cpuDriver';
 import type { CpuRacerPlan } from '../engine/cpuDriver';
 import {
@@ -22,6 +25,7 @@ import {
   toHudSnapshot,
   toRaceRenderSnapshot,
 } from '../engine/sprintPhysics';
+import type { AthleteId } from '../../shared/olympulse';
 import type {
   DifficultyId,
   RaceRenderSnapshot,
@@ -65,6 +69,7 @@ const createRuntimeSeed = (): number =>
 
 const createFourLaneSetup = (
   difficultyId: DifficultyId,
+  selectedAthleteId: AthleteId,
   seed: number,
   countdown: boolean
 ): {
@@ -72,22 +77,20 @@ const createFourLaneSetup = (
   cpuPlans: Record<string, CpuRacerPlan>;
 } => {
   const difficulty = getDifficultyConfig(difficultyId);
+  const { playerIdentity, playerLane, cpuConfigs } =
+    buildHeatRoster(selectedAthleteId);
   const { racers: cpuRacers, plans } = createCpuRacersAndPlans(
-    CPU_ROSTER,
+    cpuConfigs,
     difficulty,
     seed
   );
-  const playerRacer = createInitialRacerState(
-    HUMAN_PLAYER_IDENTITY,
-    HUMAN_DEFAULT_LANE,
-    1
-  );
+  const playerRacer = createInitialRacerState(playerIdentity, playerLane, 1);
   const racers = [playerRacer, ...cpuRacers].sort((a, b) => a.lane - b.lane);
   const options = {
     difficultyId,
     seed,
     racers,
-    primaryRacerId: HUMAN_PLAYER_IDENTITY.id,
+    primaryRacerId: playerIdentity.id,
   };
 
   return {
@@ -100,6 +103,8 @@ const createFourLaneSetup = (
 
 export type SprintEngineBindings = {
   hud: SprintHudSnapshot;
+  selectedAthleteId: AthleteId;
+  selectAthlete: (id: AthleteId) => void;
   selectedDifficultyId: DifficultyId;
   selectDifficulty: (id: DifficultyId) => void;
   renderSnapshotRef: RefObject<RaceRenderSnapshot>;
@@ -110,21 +115,26 @@ export type SprintEngineBindings = {
   startRace: () => void;
   resetRace: () => void;
   onSprintPointerDown: (e: ReactPointerEvent<HTMLButtonElement>) => void;
+  onMobileSprintPointerDown: (e: ReactPointerEvent<HTMLButtonElement>) => void;
   onSprintPointerEnd: (e: ReactPointerEvent<HTMLButtonElement>) => void;
+  onMobileBurstPointerDown: (e: ReactPointerEvent<HTMLButtonElement>) => void;
   onActionPointerDown: (e: ReactPointerEvent<HTMLButtonElement>) => void;
 };
 
 export const useSprintEngine = (): SprintEngineBindings => {
+  const [selectedAthleteId, setSelectedAthleteId] = useState<AthleteId>(
+    DEFAULT_SELECTED_ATHLETE_ID
+  );
   const [selectedDifficultyId, setSelectedDifficultyId] =
     useState<DifficultyId>(DEFAULT_DIFFICULTY_ID);
 
   const sessionRef = useRef<RaceSessionState>(
-    createFourLaneSetup(DEFAULT_DIFFICULTY_ID, 1, false).session
+    createFourLaneSetup(DEFAULT_DIFFICULTY_ID, DEFAULT_SELECTED_ATHLETE_ID, 1, false).session
   );
   const cpuPlansRef = useRef<Record<string, CpuRacerPlan>>({});
   const renderSnapshotRef = useRef<RaceRenderSnapshot>(
     toRaceRenderSnapshot(
-      createFourLaneSetup(DEFAULT_DIFFICULTY_ID, 1, false).session
+      createFourLaneSetup(DEFAULT_DIFFICULTY_ID, DEFAULT_SELECTED_ATHLETE_ID, 1, false).session
     )
   );
   const spaceHeldRef = useRef(false);
@@ -136,7 +146,9 @@ export const useSprintEngine = (): SprintEngineBindings => {
 
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [hud, setHud] = useState<SprintHudSnapshot>(() =>
-    toHudSnapshot(createFourLaneSetup(DEFAULT_DIFFICULTY_ID, 1, false).session)
+    toHudSnapshot(
+      createFourLaneSetup(DEFAULT_DIFFICULTY_ID, DEFAULT_SELECTED_ATHLETE_ID, 1, false).session
+    )
   );
 
   const registerRunnerRef = useCallback(
@@ -175,6 +187,28 @@ export const useSprintEngine = (): SprintEngineBindings => {
     setHud(toHudSnapshot(sessionRef.current));
   }, [syncDomDirect]);
 
+  const selectAthlete = useCallback(
+    (athleteId: AthleteId) => {
+      if (
+        sessionRef.current.status === 'countdown' ||
+        sessionRef.current.status === 'running'
+      ) {
+        return;
+      }
+      setSelectedAthleteId(athleteId);
+      const setup = createFourLaneSetup(
+        selectedDifficultyId,
+        athleteId,
+        1,
+        false
+      );
+      sessionRef.current = setup.session;
+      cpuPlansRef.current = setup.cpuPlans;
+      syncHud();
+    },
+    [selectedDifficultyId, syncHud]
+  );
+
   const selectDifficulty = useCallback(
     (id: DifficultyId) => {
       if (
@@ -184,12 +218,12 @@ export const useSprintEngine = (): SprintEngineBindings => {
         return;
       }
       setSelectedDifficultyId(id);
-      const setup = createFourLaneSetup(id, 1, false);
+      const setup = createFourLaneSetup(id, selectedAthleteId, 1, false);
       sessionRef.current = setup.session;
       cpuPlansRef.current = setup.cpuPlans;
       syncHud();
     },
-    [syncHud]
+    [selectedAthleteId, syncHud]
   );
 
   const syncSprintEffortEvent = useCallback(() => {
@@ -223,7 +257,12 @@ export const useSprintEngine = (): SprintEngineBindings => {
     spaceHeldRef.current = false;
     sprintPointersRef.current.clear();
     const seed = createRuntimeSeed();
-    const setup = createFourLaneSetup(selectedDifficultyId, seed, true);
+    const setup = createFourLaneSetup(
+      selectedDifficultyId,
+      selectedAthleteId,
+      seed,
+      true
+    );
     sessionRef.current = setup.session;
     cpuPlansRef.current = setup.cpuPlans;
 
@@ -231,16 +270,21 @@ export const useSprintEngine = (): SprintEngineBindings => {
       playArcadeTone(440, 0.09);
     }
     syncHud();
-  }, [selectedDifficultyId, syncHud]);
+  }, [selectedAthleteId, selectedDifficultyId, syncHud]);
 
   const resetRace = useCallback(() => {
     spaceHeldRef.current = false;
     sprintPointersRef.current.clear();
-    const setup = createFourLaneSetup(selectedDifficultyId, 1, false);
+    const setup = createFourLaneSetup(
+      selectedDifficultyId,
+      selectedAthleteId,
+      1,
+      false
+    );
     sessionRef.current = setup.session;
     cpuPlansRef.current = setup.cpuPlans;
     syncHud();
-  }, [selectedDifficultyId, syncHud]);
+  }, [selectedAthleteId, selectedDifficultyId, syncHud]);
 
   const triggerAction = useCallback(() => {
     const prev = sessionRef.current;
@@ -422,6 +466,23 @@ export const useSprintEngine = (): SprintEngineBindings => {
     [syncSprintEffortEvent]
   );
 
+  const onMobileSprintPointerDown = useCallback(
+    (e: ReactPointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture is unavailable in synthetic events
+      }
+      if (shouldSprintButtonTriggerStartAction(sessionRef.current)) {
+        triggerAction();
+      }
+      sprintPointersRef.current.add(e.pointerId);
+      syncSprintEffortEvent();
+    },
+    [syncSprintEffortEvent, triggerAction]
+  );
+
   const onSprintPointerEnd = useCallback(
     (e: ReactPointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
@@ -430,6 +491,16 @@ export const useSprintEngine = (): SprintEngineBindings => {
       }
     },
     [syncSprintEffortEvent]
+  );
+
+  const onMobileBurstPointerDown = useCallback(
+    (e: ReactPointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      if (canDedicatedBurstButtonActivate(sessionRef.current)) {
+        triggerAction();
+      }
+    },
+    [triggerAction]
   );
 
   const onActionPointerDown = useCallback(
@@ -442,6 +513,8 @@ export const useSprintEngine = (): SprintEngineBindings => {
 
   return {
     hud,
+    selectedAthleteId,
+    selectAthlete,
     selectedDifficultyId,
     selectDifficulty,
     renderSnapshotRef,
@@ -452,7 +525,9 @@ export const useSprintEngine = (): SprintEngineBindings => {
     startRace,
     resetRace,
     onSprintPointerDown,
+    onMobileSprintPointerDown,
     onSprintPointerEnd,
+    onMobileBurstPointerDown,
     onActionPointerDown,
   };
 };

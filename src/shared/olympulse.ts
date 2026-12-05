@@ -7,7 +7,7 @@ export type DifficultyDisplayName =
 
 export type DifficultySubtitle = 'Easy' | 'Intermediate' | 'Hard';
 
-export type EventId = 'sprint-100m';
+export type EventId = 'sprint-100m' | 'keirin';
 
 export type RaceStatus = 'idle' | 'countdown' | 'running' | 'finished';
 
@@ -41,12 +41,31 @@ export type TeamInfo = {
   code: string;
 };
 
+export type AthleteId = 'nova' | 'volt' | 'terra' | 'aether';
+
+export type AthleteAttributes = {
+  reaction: number;
+  acceleration: number;
+  topSpeed: number;
+  stamina: number;
+  burst: number;
+};
+
+export type AthletePhysicsModifiers = {
+  startLaunchScale: number;
+  accelScale: number;
+  topSpeedScale: number;
+  staminaDrainScale: number;
+  burstPowerScale: number;
+};
+
 export type AthleteIdentity = {
   id: string;
   displayName: string;
   team: TeamInfo;
   jersey: JerseyColors;
   controller: RacerControllerKind;
+  modifiers?: AthletePhysicsModifiers;
 };
 
 export type DifficultyStartConfig = {

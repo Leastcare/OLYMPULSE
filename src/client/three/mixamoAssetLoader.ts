@@ -26,6 +26,7 @@ const isMixamoClipName = (name: string): name is MixamoClipName => {
   return (
     name === 'breathing_idle' ||
     name === 'crouched_to_sprinting' ||
+    name === 'defeated' ||
     name === 'falling' ||
     name === 'falling_down' ||
     name === 'fast_run' ||
@@ -34,11 +35,14 @@ const isMixamoClipName = (name: string): name is MixamoClipName => {
     name === 'jogging' ||
     name === 'neutral_idle' ||
     name === 'sad_idle' ||
+    name === 'sad_idle_kick' ||
+    name === 'salsa_dancing' ||
     name === 'slow_run' ||
     name === 'sprint' ||
     name === 'standard_run' ||
     name === 'standing_idle' ||
-    name === 'victory'
+    name === 'victory' ||
+    name === 'walking'
   );
 };
 

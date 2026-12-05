@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { RaceRenderSnapshot } from '../types/sprint';
 import { STADIUM_PALETTE } from './palette.ts';
 
 export const TRACK_LENGTH_METERS = 100;
@@ -11,10 +12,93 @@ export const getLaneCenterX = (lane: number): number => {
   return -TRACK_WIDTH / 2 + LANE_WIDTH * (clamped - 0.5);
 };
 
+export type FinishTapeState = {
+  broken: boolean;
+  brokenByRacerId: string | null;
+  elapsedSinceBreakSec: number;
+  leftDroopRad: number;
+  leftSwingYawRad: number;
+  rightDroopRad: number;
+  rightSwingYawRad: number;
+  fadeOpacity: number;
+};
+
+export const createInitialFinishTapeState = (): FinishTapeState => ({
+  broken: false,
+  brokenByRacerId: null,
+  elapsedSinceBreakSec: 0,
+  leftDroopRad: 0,
+  leftSwingYawRad: 0,
+  rightDroopRad: 0,
+  rightSwingYawRad: 0,
+  fadeOpacity: 1,
+});
+
+const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+/** Advances the physical breakable finish ribbon deterministically; breaks only once per race. */
+export const stepFinishTapeState = (
+  prev: FinishTapeState,
+  snapshot: RaceRenderSnapshot,
+  dtSec: number
+): FinishTapeState => {
+  if (snapshot.status === 'idle' || snapshot.status === 'countdown') {
+    return createInitialFinishTapeState();
+  }
+
+  let broken = prev.broken;
+  let brokenByRacerId = prev.brokenByRacerId;
+  let elapsed = prev.elapsedSinceBreakSec;
+
+  if (!broken) {
+    const firstFinisher = snapshot.racers.find(
+      (r) => r.finished || r.distanceMeters >= TRACK_LENGTH_METERS
+    );
+    if (firstFinisher) {
+      broken = true;
+      brokenByRacerId = firstFinisher.racerId;
+      elapsed = 0;
+    }
+  } else {
+    elapsed += Math.max(0, dtSec);
+  }
+
+  if (!broken) {
+    return prev;
+  }
+
+  // Crisp 0.55s initial snap & outward/forward recoil followed by damped settle beside gantry posts
+  const tYaw = clamp01(elapsed / 0.55);
+  const yawCurve = 1 - Math.pow(1 - tYaw, 3);
+  const whipFlutter = Math.sin(elapsed * 14) * Math.exp(-elapsed * 3.5) * 0.14;
+  const yawMag = yawCurve * 0.96 + whipFlutter;
+
+  const tDroop = clamp01(elapsed / 0.85);
+  const droopCurve = tDroop * tDroop * (3 - 2 * tDroop);
+  const droopMag = droopCurve * 1.18 + Math.max(0, whipFlutter * 0.5);
+
+  const fadeOpacity =
+    elapsed > 1.8
+      ? Math.max(0.22, 1 - clamp01((elapsed - 1.8) / 1.4) * 0.78)
+      : 1;
+
+  return {
+    broken: true,
+    brokenByRacerId,
+    elapsedSinceBreakSec: elapsed,
+    leftDroopRad: droopMag,
+    leftSwingYawRad: yawMag,
+    rightDroopRad: droopMag,
+    rightSwingYawRad: yawMag,
+    fadeOpacity,
+  };
+};
+
 export type StadiumResources = {
   root: THREE.Group;
   burstLineMaterial: THREE.MeshBasicMaterial;
   finishTapeMaterial: THREE.MeshBasicMaterial;
+  updateFinishTape: (state: FinishTapeState) => void;
   updateShadowFocus: (focusZ: number) => void;
   dispose: () => void;
 };
@@ -260,16 +344,38 @@ export const buildStadium = (): StadiumResources => {
   root.add(finishBeam);
 
   const finishTapeMaterial = trackMat(
-    new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    new THREE.MeshBasicMaterial({
+      color: 0xf8fafc,
+      transparent: true,
+      opacity: 1,
+    }),
     tracker
   );
-  const finishTapeGeo = trackGeo(
-    new THREE.BoxGeometry(TRACK_WIDTH + 0.3, 0.06, 0.04),
+  const tapePostSpan = TRACK_WIDTH / 2 + 0.35;
+  const halfTapeGeo = trackGeo(
+    new THREE.BoxGeometry(tapePostSpan, 0.065, 0.03),
     tracker
   );
-  const finishTape = new THREE.Mesh(finishTapeGeo, finishTapeMaterial);
-  finishTape.position.set(0, 1.05, -100);
-  root.add(finishTape);
+
+  const leftTapePivot = new THREE.Group();
+  leftTapePivot.position.set(-tapePostSpan, 1.08, -100);
+  const leftTapeHalf = new THREE.Mesh(halfTapeGeo, finishTapeMaterial);
+  leftTapeHalf.position.set(tapePostSpan * 0.5, 0, 0);
+  leftTapePivot.add(leftTapeHalf);
+
+  const rightTapePivot = new THREE.Group();
+  rightTapePivot.position.set(tapePostSpan, 1.08, -100);
+  const rightTapeHalf = new THREE.Mesh(halfTapeGeo, finishTapeMaterial);
+  rightTapeHalf.position.set(-tapePostSpan * 0.5, 0, 0);
+  rightTapePivot.add(rightTapeHalf);
+
+  root.add(leftTapePivot, rightTapePivot);
+
+  const updateFinishTape = (state: FinishTapeState): void => {
+    leftTapePivot.rotation.set(0, state.leftSwingYawRad, -state.leftDroopRad);
+    rightTapePivot.rotation.set(0, -state.rightSwingYawRad, state.rightDroopRad);
+    finishTapeMaterial.opacity = state.fadeOpacity;
+  };
 
   // 7. Lane Numbers Painted at Start (1..4) + Starting Blocks
   const laneNumGeo = trackGeo(new THREE.PlaneGeometry(0.65, 0.65), tracker);
@@ -530,6 +636,7 @@ export const buildStadium = (): StadiumResources => {
     root,
     burstLineMaterial,
     finishTapeMaterial,
+    updateFinishTape,
     updateShadowFocus,
     dispose,
   };

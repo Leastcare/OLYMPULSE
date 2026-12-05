@@ -1,3 +1,4 @@
+import { getLaneCenterX } from './buildStadium.ts';
 import type {
   AthletePose,
   CountdownStep,
@@ -8,6 +9,7 @@ import type {
 export type MixamoClipName =
   | 'breathing_idle'
   | 'crouched_to_sprinting'
+  | 'defeated'
   | 'falling'
   | 'falling_down'
   | 'fast_run'
@@ -16,21 +18,32 @@ export type MixamoClipName =
   | 'jogging'
   | 'neutral_idle'
   | 'sad_idle'
+  | 'sad_idle_kick'
+  | 'salsa_dancing'
   | 'slow_run'
   | 'sprint'
   | 'standard_run'
   | 'standing_idle'
-  | 'victory';
+  | 'victory'
+  | 'walking';
 
 export const REQUIRED_ROSTER_CLIPS: readonly MixamoClipName[] = [
   'breathing_idle',
   'crouched_to_sprinting',
+  'defeated',
+  'falling',
   'fast_run',
+  'happy_idle',
+  'jogging',
+  'sad_idle',
+  'sad_idle_kick',
+  'salsa_dancing',
   'slow_run',
   'sprint',
   'standard_run',
   'standing_idle',
   'victory',
+  'walking',
 ];
 
 export const REQUIRED_MIXAMO_CLIPS: readonly MixamoClipName[] = [
@@ -53,6 +66,7 @@ const LOCOMOTION_CLIPS: ReadonlySet<MixamoClipName> = new Set([
   'standard_run',
   'slow_run',
   'jogging',
+  'walking',
 ]);
 
 export type RunTier = 'fast' | 'standard' | 'slow';
@@ -65,6 +79,31 @@ export type AthleteAnimMachineState = {
   blockLaunchRemainingSec: number;
   finishCooldownRemainingSec: number;
   finishedAgeSec: number;
+  allFinishedAgeSec: number;
+  lockedFinishRank: number | null;
+};
+
+export type PostFinishTransformState = {
+  x: number;
+  z: number;
+  yawRad: number;
+  isWalkingToTarget: boolean;
+};
+
+export type PostFinishLineupSlot = {
+  targetX: number;
+  targetZ: number;
+};
+
+export type AnimationCommand = {
+  clip: MixamoClipName;
+  loopMode: 'repeat' | 'once';
+  timeScale: number;
+  crossFadeDurationSec: number;
+  paused: boolean;
+  holdTimeSec: number | null;
+  syncCyclePhase: boolean;
+  burstGlow: number;
 };
 
 export type ResolvedAnimationCommand = {
@@ -74,8 +113,8 @@ export type ResolvedAnimationCommand = {
 };
 
 /**
- * Resolves the requested animation clip against the active bundle's clips so the
- * shared 8-clip roster library and 15-clip X Bot fallback both drive all states cleanly.
+ * Resolves the requested animation clip against the active bundle's clips so both the
+ * expanded 16-clip roster library and the legacy X Bot fallback drive all states cleanly.
  */
 export const resolveAvailableAnimationCommand = (
   cmd: AnimationCommand,
@@ -97,10 +136,68 @@ export const resolveAvailableAnimationCommand = (
     };
   }
 
+  if (cmd.clip === 'walking') {
+    if (availableClips.has('jogging')) {
+      return {
+        clip: 'jogging',
+        timeScale: Math.max(0.65, cmd.timeScale * 0.72),
+        stumbleTilt: false,
+      };
+    }
+    if (availableClips.has('slow_run')) {
+      return {
+        clip: 'slow_run',
+        timeScale: Math.max(0.65, cmd.timeScale * 0.72),
+        stumbleTilt: false,
+      };
+    }
+  }
+
   if (cmd.clip === 'jogging' && availableClips.has('slow_run')) {
     return {
       clip: 'slow_run',
       timeScale: Math.max(0.72, cmd.timeScale * 0.85),
+      stumbleTilt: false,
+    };
+  }
+
+  if (cmd.clip === 'salsa_dancing') {
+    if (availableClips.has('happy_idle')) {
+      return {
+        clip: 'happy_idle',
+        timeScale: 1,
+        stumbleTilt: false,
+      };
+    }
+    if (availableClips.has('victory')) {
+      return {
+        clip: 'victory',
+        timeScale: 1,
+        stumbleTilt: false,
+      };
+    }
+  }
+
+  if (
+    (cmd.clip === 'sad_idle_kick' || cmd.clip === 'defeated') &&
+    availableClips.has('sad_idle')
+  ) {
+    return {
+      clip: 'sad_idle',
+      timeScale: 1,
+      stumbleTilt: false,
+    };
+  }
+
+  if (
+    (cmd.clip === 'sad_idle' ||
+      cmd.clip === 'sad_idle_kick' ||
+      cmd.clip === 'defeated') &&
+    availableClips.has('breathing_idle')
+  ) {
+    return {
+      clip: 'breathing_idle',
+      timeScale: 1.15,
       stumbleTilt: false,
     };
   }
@@ -124,17 +221,6 @@ export const resolveAvailableAnimationCommand = (
   };
 };
 
-export type AnimationCommand = {
-  clip: MixamoClipName;
-  loopMode: 'repeat' | 'once';
-  timeScale: number;
-  crossFadeDurationSec: number;
-  paused: boolean;
-  holdTimeSec: number | null;
-  syncCyclePhase: boolean;
-  burstGlow: number;
-};
-
 const clamp = (v: number, min: number, max: number): number =>
   v < min ? min : v > max ? max : v;
 
@@ -149,6 +235,8 @@ export const createInitialAnimMachineState = (): AthleteAnimMachineState => ({
   blockLaunchRemainingSec: 0,
   finishCooldownRemainingSec: 0,
   finishedAgeSec: 0,
+  allFinishedAgeSec: 0,
+  lockedFinishRank: null,
 });
 
 const resolveRunTier = (speedRatio: number, prevTier: RunTier): RunTier => {
@@ -167,18 +255,21 @@ const resolveRunTier = (speedRatio: number, prevTier: RunTier): RunTier => {
   return 'slow';
 };
 
-const getRacerRank = (
+/** Computes authoritative finish standing across finished/in-flight racers, tie-broken by lane. */
+export const getAuthoritativeFinishRank = (
   racerId: string,
   racers: readonly RacerRenderState[]
 ): number => {
   const sorted = [...racers].sort((a, b) => {
     if (a.finished && b.finished) {
-      return (a.finishTimeMs ?? 0) - (b.finishTimeMs ?? 0);
+      const timeDiff = (a.finishTimeMs ?? 0) - (b.finishTimeMs ?? 0);
+      return timeDiff !== 0 ? timeDiff : a.lane - b.lane;
     }
     if (a.finished !== b.finished) {
       return a.finished ? -1 : 1;
     }
-    return b.distanceMeters - a.distanceMeters;
+    const distDiff = b.distanceMeters - a.distanceMeters;
+    return distDiff !== 0 ? distDiff : a.lane - b.lane;
   });
   const index = sorted.findIndex((entry) => entry.racerId === racerId);
   return index >= 0 ? index + 1 : 1;
@@ -188,6 +279,205 @@ const clipForRunTier = (tier: RunTier): MixamoClipName => {
   if (tier === 'fast') return 'fast_run';
   if (tier === 'standard') return 'standard_run';
   return 'slow_run';
+};
+
+// Staggered post-finish timing offsets per lane so all 4 athletes transition naturally without lockstep
+const getFinishStaggerSec = (lane: number): number => ((lane - 1) * 0.22) % 0.72;
+
+const stepPostFinishCommand = (
+  state: AthleteAnimMachineState,
+  racer: RacerRenderState,
+  prevClip: MixamoClipName,
+  cadenceBias: number
+): AnimationCommand => {
+  const rank = state.lockedFinishRank ?? 1;
+  const age = state.finishedAgeSec;
+  const walkEndSec = rank === 1 ? 1.85 : 2.0 + getFinishStaggerSec(racer.lane);
+
+  // 1. High-momentum post-tape deceleration jog -> smooth walk to zero velocity
+  if (age < 0.72) {
+    const jogScale = clamp(1.08 - (age / 0.72) * 0.22, 0.82, 1.12);
+    state.activeClip = 'jogging';
+    return {
+      clip: 'jogging',
+      loopMode: 'repeat',
+      timeScale: jogScale * cadenceBias,
+      crossFadeDurationSec: 0.26,
+      paused: false,
+      holdTimeSec: null,
+      syncCyclePhase: isLocomotionClip(prevClip),
+      burstGlow: 0,
+    };
+  }
+
+  if (age < walkEndSec) {
+    const walkFrac = clamp((age - 0.72) / Math.max(0.4, walkEndSec - 0.72), 0, 1);
+    const walkScale = clamp(1.02 - walkFrac * 0.3, 0.68, 1.05);
+    state.activeClip = 'walking';
+    return {
+      clip: 'walking',
+      loopMode: 'repeat',
+      timeScale: walkScale,
+      crossFadeDurationSec: 0.3,
+      paused: false,
+      holdTimeSec: null,
+      syncCyclePhase: isLocomotionClip(prevClip),
+      burstGlow: 0,
+    };
+  }
+
+  const reactAge = age - walkEndSec;
+
+  // 2. First place (Winner): Victory -> bounded celebratory Salsa Dancing -> Happy Idle
+  if (rank === 1) {
+    if (reactAge < 4.6) {
+      state.activeClip = 'victory';
+      return {
+        clip: 'victory',
+        loopMode: 'once',
+        timeScale: 1,
+        crossFadeDurationSec: 0.36,
+        paused: false,
+        holdTimeSec: null,
+        syncCyclePhase: false,
+        burstGlow: 0,
+      };
+    }
+
+    if (reactAge < 8.15) {
+      state.activeClip = 'salsa_dancing';
+      return {
+        clip: 'salsa_dancing',
+        loopMode: 'once',
+        timeScale: 1,
+        crossFadeDurationSec: 0.36,
+        paused: false,
+        holdTimeSec: null,
+        syncCyclePhase: false,
+        burstGlow: 0,
+      };
+    }
+
+    state.activeClip = 'happy_idle';
+    return {
+      clip: 'happy_idle',
+      loopMode: 'repeat',
+      timeScale: 1,
+      crossFadeDurationSec: 0.42,
+      paused: false,
+      holdTimeSec: null,
+      syncCyclePhase: false,
+      burstGlow: 0,
+    };
+  }
+
+  // 3. Second place: Frustrated ground-kick (Sad Idle (1)) -> Breathing Idle -> Sad Idle
+  if (rank === 2) {
+    if (reactAge < 3.0) {
+      state.activeClip = 'sad_idle_kick';
+      return {
+        clip: 'sad_idle_kick',
+        loopMode: 'once',
+        timeScale: 1,
+        crossFadeDurationSec: 0.35,
+        paused: false,
+        holdTimeSec: null,
+        syncCyclePhase: false,
+        burstGlow: 0,
+      };
+    }
+    if (reactAge < 7.2) {
+      state.activeClip = 'breathing_idle';
+      return {
+        clip: 'breathing_idle',
+        loopMode: 'repeat',
+        timeScale: 1.2,
+        crossFadeDurationSec: 0.4,
+        paused: false,
+        holdTimeSec: null,
+        syncCyclePhase: false,
+        burstGlow: 0,
+      };
+    }
+    state.activeClip = 'sad_idle';
+    return {
+      clip: 'sad_idle',
+      loopMode: 'repeat',
+      timeScale: 0.95,
+      crossFadeDurationSec: 0.45,
+      paused: false,
+      holdTimeSec: null,
+      syncCyclePhase: false,
+      burstGlow: 0,
+    };
+  }
+
+  // 4. Third place: Defeated reaction -> heavy Breathing Idle recovery
+  if (rank === 3) {
+    if (reactAge < 6.4) {
+      state.activeClip = 'defeated';
+      return {
+        clip: 'defeated',
+        loopMode: 'once',
+        timeScale: 1,
+        crossFadeDurationSec: 0.35,
+        paused: false,
+        holdTimeSec: null,
+        syncCyclePhase: false,
+        burstGlow: 0,
+      };
+    }
+    state.activeClip = 'breathing_idle';
+    return {
+      clip: 'breathing_idle',
+      loopMode: 'repeat',
+      timeScale: 1.15,
+      crossFadeDurationSec: 0.45,
+      paused: false,
+      holdTimeSec: null,
+      syncCyclePhase: false,
+      burstGlow: 0,
+    };
+  }
+
+  // 5. Fourth place: Sad Idle -> Breathing Idle -> calm Standing Idle recovery
+  if (reactAge < 3.8) {
+    state.activeClip = 'sad_idle';
+    return {
+      clip: 'sad_idle',
+      loopMode: 'repeat',
+      timeScale: 1,
+      crossFadeDurationSec: 0.35,
+      paused: false,
+      holdTimeSec: null,
+      syncCyclePhase: false,
+      burstGlow: 0,
+    };
+  }
+  if (reactAge < 8.4) {
+    state.activeClip = 'breathing_idle';
+    return {
+      clip: 'breathing_idle',
+      loopMode: 'repeat',
+      timeScale: 1.22,
+      crossFadeDurationSec: 0.42,
+      paused: false,
+      holdTimeSec: null,
+      syncCyclePhase: false,
+      burstGlow: 0,
+    };
+  }
+  state.activeClip = 'standing_idle';
+  return {
+    clip: 'standing_idle',
+    loopMode: 'repeat',
+    timeScale: 1,
+    crossFadeDurationSec: 0.45,
+    paused: false,
+    holdTimeSec: null,
+    syncCyclePhase: false,
+    burstGlow: 0,
+  };
 };
 
 export const stepAthleteAnimationState = (
@@ -221,21 +511,34 @@ export const stepAthleteAnimationState = (
     );
   }
 
-  // Detect crossing finish line while moving -> short cooldown jog before victory / breathing
-  const justFinished =
-    state.prevPose !== 'finished' && racer.pose === 'finished';
-  if (justFinished && state.prevPose !== 'blocks') {
-    state.finishCooldownRemainingSec = 0.55;
-    state.finishedAgeSec = 0;
-  } else if (racer.pose !== 'finished') {
+  // Lock authoritative rank once on finish entry so mid-celebration states never flip
+  if (racer.pose !== 'finished') {
     state.finishCooldownRemainingSec = 0;
     state.finishedAgeSec = 0;
+    state.allFinishedAgeSec = 0;
+    state.lockedFinishRank = null;
   } else {
-    state.finishCooldownRemainingSec = Math.max(
-      0,
-      state.finishCooldownRemainingSec - stepDt
-    );
-    state.finishedAgeSec += stepDt;
+    if (state.prevPose !== 'finished') {
+      state.finishCooldownRemainingSec = 0.72;
+      state.finishedAgeSec = 0;
+    } else {
+      state.finishCooldownRemainingSec = Math.max(
+        0,
+        state.finishCooldownRemainingSec - stepDt
+      );
+      state.finishedAgeSec += stepDt;
+    }
+    if (snapshot.status === 'finished') {
+      state.allFinishedAgeSec += stepDt;
+    } else {
+      state.allFinishedAgeSec = 0;
+    }
+    if (state.lockedFinishRank === null) {
+      state.lockedFinishRank = getAuthoritativeFinishRank(
+        racer.racerId,
+        snapshot.racers
+      );
+    }
   }
 
   const prevClip = state.activeClip;
@@ -304,50 +607,9 @@ export const stepAthleteAnimationState = (
     };
   }
 
-  // 5. Post-finish: brief cool-down jog, then 1st place Victory or post-race Breathing
+  // 5. Post-finish deceleration & rank-specific celebration / recovery behaviours
   if (racer.pose === 'finished') {
-    if (state.finishCooldownRemainingSec > 0) {
-      state.activeClip = 'jogging';
-      return {
-        clip: 'jogging',
-        loopMode: 'repeat',
-        timeScale: 1.05,
-        crossFadeDurationSec: 0.28,
-        paused: false,
-        holdTimeSec: null,
-        syncCyclePhase: isLocomotionClip(prevClip),
-        burstGlow: 0,
-      };
-    }
-
-    const rank = getRacerRank(racer.racerId, snapshot.racers);
-    if (rank === 1) {
-      const clip: MixamoClipName =
-        state.finishedAgeSec > 8.6 ? 'happy_idle' : 'victory';
-      state.activeClip = clip;
-      return {
-        clip,
-        loopMode: clip === 'victory' ? 'once' : 'repeat',
-        timeScale: 1,
-        crossFadeDurationSec: 0.35,
-        paused: false,
-        holdTimeSec: null,
-        syncCyclePhase: false,
-        burstGlow: 0,
-      };
-    }
-
-    state.activeClip = 'breathing_idle';
-    return {
-      clip: 'breathing_idle',
-      loopMode: 'repeat',
-      timeScale: 1.25,
-      crossFadeDurationSec: 0.35,
-      paused: false,
-      holdTimeSec: null,
-      syncCyclePhase: false,
-      burstGlow: 0,
-    };
+    return stepPostFinishCommand(state, racer, prevClip, cadenceBias);
   }
 
   // 6. Phase 3 Burst -> explosive sprint clip
@@ -421,4 +683,207 @@ export const stepAthleteAnimationState = (
     syncCyclePhase: isLocomotionClip(prevClip),
     burstGlow: 0,
   };
+};
+
+export const POST_FINISH_LINEUP_START_SEC = 6.8;
+const POST_FINISH_LINEUP_Z = -103.5;
+const POST_FINISH_WALK_SPEED_MPS = 1.65;
+const POST_FINISH_TURN_RATE_RAD_PER_SEC = 5.8;
+
+const wrapAnglePi = (angle: number): number => {
+  let a = angle;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+};
+
+const stepAngleToward = (
+  current: number,
+  target: number,
+  maxDelta: number
+): number => {
+  const diff = wrapAnglePi(target - current);
+  if (Math.abs(diff) <= maxDelta) return target;
+  return wrapAnglePi(current + Math.sign(diff) * maxDelta);
+};
+
+/** Official side-by-side results presentation coordinates ordered [2nd, 1st (central/forward), 3rd, 4th]. */
+export const getPostFinishLineupSlot = (
+  rank: number
+): PostFinishLineupSlot => {
+  if (rank === 2) return { targetX: -2.1, targetZ: POST_FINISH_LINEUP_Z };
+  if (rank === 1) return { targetX: -0.7, targetZ: POST_FINISH_LINEUP_Z + 0.25 };
+  if (rank === 3) return { targetX: 0.7, targetZ: POST_FINISH_LINEUP_Z };
+  return { targetX: 2.1, targetZ: POST_FINISH_LINEUP_Z };
+};
+
+export const createInitialPostFinishTransform = (
+  lane: number
+): PostFinishTransformState => ({
+  x: getLaneCenterX(lane),
+  z: 0,
+  yawRad: 0,
+  isWalkingToTarget: false,
+});
+
+const getWalkOffStagingPoint = (
+  lane: number,
+  rank: number
+): { x: number; z: number } => {
+  const laneX = getLaneCenterX(lane);
+  const sideSign = laneX >= 0 ? 1 : -1;
+  if (rank === 4) {
+    return { x: sideSign * 2.75, z: -105.35 };
+  }
+  return { x: sideSign * 1.9, z: -105.9 };
+};
+
+/** Computes smooth, non-overlapping post-finish walk-off & lineup motion inside track bounds. */
+export const stepPostFinishTransform = (
+  prev: PostFinishTransformState,
+  racer: RacerRenderState,
+  snapshot: RaceRenderSnapshot,
+  rank: number,
+  runoffDistanceMeters: number,
+  finishedAgeSec: number,
+  allFinishedAgeSec: number,
+  dtSec: number
+): PostFinishTransformState => {
+  const laneX = getLaneCenterX(racer.lane);
+  if (
+    !racer.finished ||
+    snapshot.status === 'idle' ||
+    snapshot.status === 'countdown'
+  ) {
+    return {
+      x: laneX,
+      z: -runoffDistanceMeters,
+      yawRad: 0,
+      isWalkingToTarget: false,
+    };
+  }
+
+  const walkEndSec = rank === 1 ? 1.85 : 2.0 + getFinishStaggerSec(racer.lane);
+  if (finishedAgeSec < walkEndSec) {
+    return {
+      x: laneX,
+      z: -runoffDistanceMeters,
+      yawRad: 0,
+      isWalkingToTarget: false,
+    };
+  }
+
+  const stepDt = clamp(dtSec, 0, 0.08);
+  let targetX = prev.x;
+  let targetZ = prev.z;
+  let wantsMove = false;
+
+  if (
+    snapshot.status === 'finished' &&
+    allFinishedAgeSec >= POST_FINISH_LINEUP_START_SEC
+  ) {
+    const slot = getPostFinishLineupSlot(rank);
+    const dxToSlot = slot.targetX - prev.x;
+    // Route lateral crossers via per-rank back depth band so athletes never clip through one another
+    if (Math.abs(dxToSlot) > 0.32 && prev.z > -104.3) {
+      targetX = prev.x;
+      targetZ = -104.7 - rank * 0.34;
+    } else if (Math.abs(dxToSlot) > 0.12) {
+      targetX = slot.targetX;
+      targetZ = prev.z < -104.5 ? prev.z : -104.7 - rank * 0.34;
+    } else {
+      targetX = slot.targetX;
+      targetZ = slot.targetZ;
+    }
+    wantsMove = Math.hypot(slot.targetX - prev.x, slot.targetZ - prev.z) > 0.06;
+  } else if (rank >= 3) {
+    const departDelaySec = rank === 4 ? walkEndSec + 1.8 : walkEndSec + 2.7;
+    if (finishedAgeSec >= departDelaySec) {
+      const stage = getWalkOffStagingPoint(racer.lane, rank);
+      targetX = stage.x;
+      targetZ = stage.z;
+      wantsMove = Math.hypot(stage.x - prev.x, stage.z - prev.z) > 0.06;
+    }
+  }
+
+  const dx = targetX - prev.x;
+  const dz = targetZ - prev.z;
+  const dist = Math.hypot(dx, dz);
+
+  if (!wantsMove || dist <= 0.04) {
+    const yawRad = stepAngleToward(
+      prev.yawRad,
+      0,
+      POST_FINISH_TURN_RATE_RAD_PER_SEC * stepDt
+    );
+    return {
+      x: clamp(prev.x, -2.95, 2.95),
+      z: clamp(prev.z, -106.4, -99.0),
+      yawRad,
+      isWalkingToTarget: false,
+    };
+  }
+
+  const moveStep = Math.min(dist, POST_FINISH_WALK_SPEED_MPS * stepDt);
+  const nextX = clamp(prev.x + (dx / dist) * moveStep, -2.95, 2.95);
+  const nextZ = clamp(prev.z + (dz / dist) * moveStep, -106.4, -99.0);
+  const moveYaw = Math.atan2(-dx, -dz);
+  const nextYaw = stepAngleToward(
+    prev.yawRad,
+    moveYaw,
+    POST_FINISH_TURN_RATE_RAD_PER_SEC * stepDt
+  );
+
+  return {
+    x: nextX,
+    z: nextZ,
+    yawRad: nextYaw,
+    isWalkingToTarget: true,
+  };
+};
+
+/** Overrides clip smoothly to walking during walk-off/lineup movement and settled idle once posed in lineup. */
+export const resolvePostFinishCommandWithMovement = (
+  baseCmd: AnimationCommand,
+  state: AthleteAnimMachineState,
+  rank: number,
+  isWalkingToTarget: boolean
+): AnimationCommand => {
+  if (isWalkingToTarget) {
+    state.activeClip = 'walking';
+    return {
+      clip: 'walking',
+      loopMode: 'repeat',
+      timeScale: 0.96,
+      crossFadeDurationSec: 0.32,
+      paused: false,
+      holdTimeSec: null,
+      syncCyclePhase: isLocomotionClip(state.activeClip),
+      burstGlow: 0,
+    };
+  }
+
+  if (state.allFinishedAgeSec >= POST_FINISH_LINEUP_START_SEC + 1.2) {
+    const settledClip: MixamoClipName =
+      rank === 1
+        ? 'happy_idle'
+        : rank === 2
+          ? 'breathing_idle'
+          : rank === 3
+            ? 'sad_idle'
+            : 'standing_idle';
+    state.activeClip = settledClip;
+    return {
+      clip: settledClip,
+      loopMode: 'repeat',
+      timeScale: rank === 2 ? 1.1 : 1,
+      crossFadeDurationSec: 0.42,
+      paused: false,
+      holdTimeSec: null,
+      syncCyclePhase: false,
+      burstGlow: 0,
+    };
+  }
+
+  return baseCmd;
 };

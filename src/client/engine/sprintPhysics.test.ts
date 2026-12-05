@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { ATHLETE_IDS, ATHLETE_PROFILES } from '../config/athletes.ts';
 import { DIFFICULTY_CONFIGS } from '../config/difficulty.ts';
 import type { AthleteIdentity, DifficultyId } from '../types/sprint.ts';
 import {
@@ -24,6 +25,7 @@ import {
   START_AUTO_LATE_MS,
   startSessionCountdown,
   stepRaceSession,
+  toHudSnapshot,
   toRaceRenderSnapshot,
 } from './sprintPhysics.ts';
 
@@ -289,12 +291,21 @@ void describe('Stage 2 Sprint Engine & Difficulty Integration', () => {
     );
 
     let racer1FinishedEarly = false;
+    let lockedFinishTimeMs: number | null = null;
     for (let i = 0; i < 3000 && session.status === 'running'; i++) {
       const r1 = session.racers[0];
       const r2 = session.racers[1];
       if (r1?.finished && !r2?.finished) {
         racer1FinishedEarly = true;
         assert.equal(session.status, 'running');
+        const hudSnap = toHudSnapshot(session);
+        assert.equal(hudSnap.playerFinished, true);
+        assert.equal(hudSnap.playerFinishTimeMs, r1.finishTimeMs);
+        if (lockedFinishTimeMs === null) {
+          lockedFinishTimeMs = hudSnap.playerFinishTimeMs;
+        } else {
+          assert.equal(hudSnap.playerFinishTimeMs, lockedFinishTimeMs);
+        }
       }
       session = stepRaceSession(session, 25);
     }
@@ -305,6 +316,7 @@ void describe('Stage 2 Sprint Engine & Difficulty Integration', () => {
     const r2Final = session.racers[1];
     assert.ok(r1Final?.finishTimeMs !== null && r2Final?.finishTimeMs !== null);
     assert.ok((r1Final?.finishTimeMs ?? 0) < (r2Final?.finishTimeMs ?? 0));
+    assert.equal(toHudSnapshot(session).playerFinishTimeMs, lockedFinishTimeMs);
   });
 
   void it('produces deterministic results and render snapshots for identical seeds and inputs', () => {
@@ -388,7 +400,7 @@ void describe('Stage 2 Sprint Engine & Difficulty Integration', () => {
     assert.equal(optimal.status, 'finished');
     assert.equal(getPrimaryRacer(optimal).distance, RACE_DISTANCE_METERS);
 
-    assert.ok(Math.abs(optSec - 30.94) < 0.05, `Optimal drifted: ${optSec}`);
+    assert.ok(Math.abs(optSec - 30.53) < 0.05, `Optimal drifted: ${optSec}`);
     assert.ok(Math.abs(avgSec - 33.73) < 0.05, `Average drifted: ${avgSec}`);
     assert.ok(
       Math.abs(contSec - 41.59) < 0.05,
@@ -417,5 +429,162 @@ void describe('Stage 2 Sprint Engine & Difficulty Integration', () => {
     assert.equal(easyRun.status, 'finished');
     assert.equal(hardRun.status, 'finished');
     assert.ok(easyRun.elapsedMs < hardRun.elapsedMs);
+  });
+
+  void it('keeps all 4 athlete attribute budgets balanced and propagates real physics modifiers', () => {
+    const totals = ATHLETE_IDS.map((id) => {
+      const a = ATHLETE_PROFILES[id].attributes;
+      return a.reaction + a.acceleration + a.topSpeed + a.stamina + a.burst;
+    });
+    assert.deepEqual(totals, [420, 420, 420, 420]);
+
+    const runAthleteContinuous = (id: (typeof ATHLETE_IDS)[number]) => {
+      const profile = ATHLETE_PROFILES[id];
+      const identity: AthleteIdentity = {
+        id: `player-${id}`,
+        displayName: profile.displayName,
+        team: profile.team,
+        jersey: profile.jersey,
+        controller: 'human',
+        modifiers: profile.modifiers,
+      };
+      let session = startSessionCountdown({
+        difficultyId: 'intermediate',
+        seed: 55,
+        racers: [createInitialRacerState(identity, profile.lane, 1)],
+        primaryRacerId: identity.id,
+      });
+      while (session.status === 'countdown') {
+        session = stepRaceSession(session, 1000 / 60);
+      }
+      session = applyRaceInputEvent(
+        session,
+        createRaceInputEvent(identity.id, 180, 'ACTION_PRESS')
+      );
+      session = applyRaceInputEvent(
+        session,
+        createRaceInputEvent(identity.id, 180, 'SPRINT_HOLD')
+      );
+      // Step 20 frames (333ms) -> launch velocity & early stamina reflect real profile strengths
+      for (let i = 0; i < 20; i++) {
+        session = stepRaceSession(session, 1000 / 60);
+      }
+      return getPrimaryRacer(session);
+    };
+
+    const voltEarly = runAthleteContinuous('volt');
+    const terraEarly = runAthleteContinuous('terra');
+    assert.ok(voltEarly.distance > terraEarly.distance);
+    assert.ok(terraEarly.stamina > voltEarly.stamina);
+  });
+
+  void it('balances perfect burst for close-race wins without overcoming large deficits', () => {
+    const runHeadToHead = (
+      p1Opts: { startAtMs: number; releaseBelow: number; burstPos: number },
+      p2Opts: { startAtMs: number; releaseBelow: number; burstPos: number }
+    ) => {
+      const p1Id: AthleteIdentity = {
+        ...DEFAULT_PLAYER_IDENTITY,
+        id: 'r1',
+      };
+      const p2Id: AthleteIdentity = {
+        ...DEFAULT_PLAYER_IDENTITY,
+        id: 'r2',
+      };
+      let session = startSessionCountdown({
+        difficultyId: 'intermediate',
+        seed: 707,
+        racers: [
+          createInitialRacerState(p1Id, 1, 1),
+          createInitialRacerState(p2Id, 2, 1),
+        ],
+        primaryRacerId: 'r1',
+      });
+      while (session.status === 'countdown') {
+        session = stepRaceSession(session, 1000 / 60);
+      }
+
+      const launched = new Set<string>();
+      const bursted = new Set<string>();
+      const optsById = new Map([
+        ['r1', p1Opts],
+        ['r2', p2Opts],
+      ]);
+
+      for (let step = 0; step < 3600 && session.status === 'running'; step++) {
+        for (const r of session.racers) {
+          const opt = optsById.get(r.racerId);
+          if (!opt || r.finished) continue;
+          if (!launched.has(r.racerId) && session.elapsedMs >= opt.startAtMs) {
+            launched.add(r.racerId);
+            session = applyRaceInputEvent(
+              session,
+              createRaceInputEvent(r.racerId, session.elapsedMs, 'ACTION_PRESS')
+            );
+            session = applyRaceInputEvent(
+              session,
+              createRaceInputEvent(r.racerId, session.elapsedMs, 'SPRINT_HOLD')
+            );
+          }
+          if (launched.has(r.racerId)) {
+            if (r.isSprinting && r.stamina <= opt.releaseBelow) {
+              session = applyRaceInputEvent(
+                session,
+                createRaceInputEvent(r.racerId, session.elapsedMs, 'SPRINT_RELEASE')
+              );
+            } else if (!r.isSprinting && r.stamina >= 76) {
+              session = applyRaceInputEvent(
+                session,
+                createRaceInputEvent(r.racerId, session.elapsedMs, 'SPRINT_HOLD')
+              );
+            }
+          }
+          if (
+            !bursted.has(r.racerId) &&
+            canRacerTriggerFinalBurst(r, session.status) &&
+            r.burstGaugePos >= opt.burstPos
+          ) {
+            bursted.add(r.racerId);
+            session = applyRaceInputEvent(
+              session,
+              createRaceInputEvent(r.racerId, session.elapsedMs, 'ACTION_PRESS')
+            );
+          }
+        }
+        session = stepRaceSession(session, 1000 / 60);
+      }
+      return {
+        p1: session.racers[0],
+        p2: session.racers[1],
+      };
+    };
+
+    // Scenario 1: Similar competitors -> P1 uses perfect burst vs P2 good burst -> P1 wins cleanly
+    const s1 = runHeadToHead(
+      { startAtMs: 240, releaseBelow: 44, burstPos: BURST_TARGET_CENTER },
+      { startAtMs: 240, releaseBelow: 44, burstPos: BURST_TARGET_CENTER + 0.11 }
+    );
+    assert.ok((s1.p1?.finishTimeMs ?? 0) + 250 < (s1.p2?.finishTimeMs ?? 0));
+
+    // Scenario 2: Similar competitors -> P1 uses poor early burst vs P2 good burst -> P1 loses
+    const s2 = runHeadToHead(
+      { startAtMs: 240, releaseBelow: 44, burstPos: 0.25 },
+      { startAtMs: 240, releaseBelow: 44, burstPos: BURST_TARGET_CENTER + 0.11 }
+    );
+    assert.ok((s2.p1?.finishTimeMs ?? 0) > (s2.p2?.finishTimeMs ?? 0));
+
+    // Scenario 3: P1 has large deficit (late start + exhausted) + perfect burst -> does NOT erase huge gap
+    const s3 = runHeadToHead(
+      { startAtMs: 1100, releaseBelow: -1, burstPos: BURST_TARGET_CENTER },
+      { startAtMs: 180, releaseBelow: 44, burstPos: BURST_TARGET_CENTER + 0.11 }
+    );
+    assert.ok((s3.p1?.finishTimeMs ?? 0) > (s3.p2?.finishTimeMs ?? 0));
+
+    // Scenario 4: P1 builds a strong early lead and fires a poor burst -> lead holds against slower starter
+    const s4 = runHeadToHead(
+      { startAtMs: 180, releaseBelow: 44, burstPos: 0.25 },
+      { startAtMs: 750, releaseBelow: 22, burstPos: BURST_TARGET_CENTER + 0.11 }
+    );
+    assert.ok((s4.p1?.finishTimeMs ?? 0) < (s4.p2?.finishTimeMs ?? 0));
   });
 });

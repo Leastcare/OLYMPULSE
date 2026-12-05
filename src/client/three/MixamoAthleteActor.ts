@@ -8,8 +8,12 @@ import type {
 import { getLaneCenterX } from './buildStadium.ts';
 import {
   createInitialAnimMachineState,
+  createInitialPostFinishTransform,
+  getAuthoritativeFinishRank,
   resolveAvailableAnimationCommand,
+  resolvePostFinishCommandWithMovement,
   stepAthleteAnimationState,
+  stepPostFinishTransform,
 } from './mixamoAnimationMap.ts';
 import type {
   AthleteAnimMachineState,
@@ -24,6 +28,7 @@ import {
 export type MixamoAthleteActor = {
   racerId: string;
   root: THREE.Group;
+  getVisualDistanceMeters: () => number;
   update: (
     racer: RacerRenderState,
     snapshot: RaceRenderSnapshot,
@@ -33,12 +38,18 @@ export type MixamoAthleteActor = {
   dispose: () => void;
 };
 
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+const clamp = (v: number, min: number, max: number): number =>
+  v < min ? min : v > max ? max : v;
 
-const getLaneCadenceBias = (racerId: string): number => {
-  if (racerId === 'cpu-volt') return 1.04;
-  if (racerId === 'cpu-terra') return 0.96;
-  if (racerId === 'cpu-aether') return 1.01;
+const clamp01 = (v: number): number => clamp(v, 0, 1);
+
+const MAX_POST_FINISH_RUNOFF_METERS = 4.5;
+
+const getTeamCadenceBias = (identity: AthleteIdentity): number => {
+  const team = resolveRosterTeamId(identity);
+  if (team === 'volt') return 1.04;
+  if (team === 'terra') return 0.96;
+  if (team === 'aether') return 1.01;
   return 1.0;
 };
 
@@ -241,7 +252,7 @@ export const createMixamoAthleteActor = (
   }
 
   const machine: AthleteAnimMachineState = createInitialAnimMachineState();
-  const cadenceBias = getLaneCadenceBias(identity.id);
+  const cadenceBias = getTeamCadenceBias(identity);
   const hipsNode =
     clonedModel.getObjectByName('mixamorigHips') ??
     clonedModel.getObjectByName('mixamorig:Hips') ??
@@ -260,19 +271,96 @@ export const createMixamoAthleteActor = (
 
   let currentStumbleTilt = 0;
 
+  // Purely visual post-finish runoff state (never modifies authoritative distance/finishTimeMs)
+  let wasFinished = false;
+  let runoffMeters = 0;
+  let runoffInitialVelMps = 0;
+  let runoffElapsedSec = 0;
+  let runoffTotalDurationSec = 1.9;
+  let visualDistanceMeters = 0;
+  let postTransform = createInitialPostFinishTransform(lane);
+
+  const updateVisualRunoff = (
+    racer: RacerRenderState,
+    snapshot: RaceRenderSnapshot,
+    dtSec: number,
+    instant: boolean
+  ): number => {
+    if (!racer.finished || snapshot.status === 'idle' || snapshot.status === 'countdown') {
+      wasFinished = false;
+      runoffMeters = 0;
+      runoffInitialVelMps = 0;
+      runoffElapsedSec = 0;
+      visualDistanceMeters = racer.distanceMeters;
+      return visualDistanceMeters;
+    }
+
+    if (!wasFinished) {
+      wasFinished = true;
+      runoffMeters = 0;
+      runoffInitialVelMps = clamp(racer.velocityMps, 2.2, 4.7);
+      runoffElapsedSec = 0;
+      const rank = getAuthoritativeFinishRank(racer.racerId, snapshot.racers);
+      const stagger = ((racer.lane - 1) * 0.22) % 0.72;
+      runoffTotalDurationSec = rank === 1 ? 1.85 : 2.0 + stagger;
+    }
+
+    if (!instant) {
+      runoffElapsedSec = Math.min(
+        runoffTotalDurationSec,
+        runoffElapsedSec + dtSec
+      );
+      const t = clamp01(runoffElapsedSec / runoffTotalDurationSec);
+      // Smoothly decelerate speed toward zero by the exact instant the runner stops into celebrate/recovery
+      const speedCurve = Math.pow(1 - t, 1.5);
+      const curVel = runoffInitialVelMps * speedCurve;
+      runoffMeters = clamp(
+        runoffMeters + curVel * dtSec,
+        0,
+        MAX_POST_FINISH_RUNOFF_METERS
+      );
+    }
+
+    visualDistanceMeters = racer.distanceMeters + runoffMeters;
+    return visualDistanceMeters;
+  };
+
   const applyAnimationCommand = (
     snapshot: RaceRenderSnapshot,
     racer: RacerRenderState,
     dtSec: number,
     instant: boolean
   ) => {
-    const cmd = stepAthleteAnimationState(
+    const displayDistance = updateVisualRunoff(racer, snapshot, dtSec, instant);
+    const baseCmd = stepAthleteAnimationState(
       machine,
       racer,
       snapshot,
       dtSec,
       cadenceBias
     );
+    const activeRank =
+      machine.lockedFinishRank ??
+      getAuthoritativeFinishRank(racer.racerId, snapshot.racers);
+    postTransform = stepPostFinishTransform(
+      postTransform,
+      racer,
+      snapshot,
+      activeRank,
+      displayDistance,
+      machine.finishedAgeSec,
+      machine.allFinishedAgeSec,
+      instant ? 0 : dtSec
+    );
+    const cmd =
+      racer.pose === 'finished'
+        ? resolvePostFinishCommandWithMovement(
+            baseCmd,
+            machine,
+            activeRank,
+            postTransform.isWalkingToTarget
+          )
+        : baseCmd;
     const resolved = resolveAvailableAnimationCommand(cmd, actions);
     const targetAction = actions.get(resolved.clip);
     if (!targetAction) return;
@@ -353,15 +441,17 @@ export const createMixamoAthleteActor = (
     }
     ringMat.opacity = ringBaseOpacity + cmd.burstGlow * 0.18;
 
-    // Sole physics authority along track (-Z)
-    root.position.x = getLaneCenterX(racer.lane);
-    root.position.z = -racer.distanceMeters;
+    // Track / post-finish walk-off & results lineup coordinates inside stadium boundaries
+    root.position.x = postTransform.x;
+    root.position.z = postTransform.z;
+    root.rotation.y = postTransform.yawRad;
+    visualDistanceMeters = -postTransform.z;
 
     // Align hands/feet cleanly behind start line while in blocks, blending smoothly to exact z=0
     const startAlignZ =
       racer.pose === 'blocks'
         ? 0.36
-        : 0.36 * (1 - clamp01(racer.distanceMeters / 2.2));
+        : 0.36 * (1 - clamp01(displayDistance / 2.2));
     modelWrapper.position.z = startAlignZ;
     contactDisc.position.z = startAlignZ;
     laneRing.position.z = startAlignZ;
@@ -381,6 +471,7 @@ export const createMixamoAthleteActor = (
   return {
     racerId: identity.id,
     root,
+    getVisualDistanceMeters: () => visualDistanceMeters,
     update: (racer, snapshot, dtSec) => {
       applyAnimationCommand(snapshot, racer, dtSec, false);
     },

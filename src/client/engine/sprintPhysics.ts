@@ -73,7 +73,7 @@ export const BURST_TARGET_CENTER = DEFAULT_CFG.burstTiming.targetCenter;
 export const BURST_PERFECT_HALF_WIDTH =
   DEFAULT_CFG.burstTiming.perfectHalfWidth;
 export const BURST_GOOD_HALF_WIDTH = DEFAULT_CFG.burstTiming.goodHalfWidth;
-export const MAX_REFERENCE_SPEED = 4.7;
+export const MAX_REFERENCE_SPEED = 5.1;
 
 export const DEFAULT_PLAYER_IDENTITY: AthleteIdentity = {
   id: 'player-1',
@@ -96,6 +96,26 @@ export const clamp = (value: number, min: number, max: number): number => {
   if (value < min) return min;
   if (value > max) return max;
   return value;
+};
+
+const NEUTRAL_MODIFIERS = {
+  startLaunchScale: 1,
+  accelScale: 1,
+  topSpeedScale: 1,
+  staminaDrainScale: 1,
+  burstPowerScale: 1,
+};
+
+const resolveAthleteModifiers = (identity: AthleteIdentity) => {
+  const mods = identity.modifiers;
+  if (!mods) return NEUTRAL_MODIFIERS;
+  return {
+    startLaunchScale: clamp(mods.startLaunchScale, 0.94, 1.07),
+    accelScale: clamp(mods.accelScale, 0.92, 1.08),
+    topSpeedScale: clamp(mods.topSpeedScale, 0.97, 1.04),
+    staminaDrainScale: clamp(mods.staminaDrainScale, 0.88, 1.1),
+    burstPowerScale: clamp(mods.burstPowerScale, 0.92, 1.1),
+  };
 };
 
 export const getRacePhase = (distance: number): RacePhase => {
@@ -249,14 +269,16 @@ const applyStartLaunch = (
   grade: TimingGrade,
   reactionMs: number
 ): RacerState => {
+  const mods = resolveAthleteModifiers(racer.identity);
   if (grade === 'perfect') {
+    const launchVel = 3.85 * mods.startLaunchScale;
     return {
       ...racer,
       startReactionPending: false,
       startReactionMs: reactionMs,
       startGrade: 'perfect',
-      velocity: 3.85,
-      peakVelocity: Math.max(racer.peakVelocity, 3.85),
+      velocity: launchVel,
+      peakVelocity: Math.max(racer.peakVelocity, launchVel),
       burstCharge: clamp(racer.burstCharge + 35, 0, 100),
       startBonusRemainingMs: 4000,
       lastFeedback: {
@@ -268,13 +290,14 @@ const applyStartLaunch = (
   }
 
   if (grade === 'good') {
+    const launchVel = 3.1 * mods.startLaunchScale;
     return {
       ...racer,
       startReactionPending: false,
       startReactionMs: reactionMs,
       startGrade: 'good',
-      velocity: 3.1,
-      peakVelocity: Math.max(racer.peakVelocity, 3.1),
+      velocity: launchVel,
+      peakVelocity: Math.max(racer.peakVelocity, launchVel),
       burstCharge: clamp(racer.burstCharge + 20, 0, 100),
       startBonusRemainingMs: 2800,
       lastFeedback: {
@@ -285,13 +308,14 @@ const applyStartLaunch = (
     };
   }
 
+  const lateVel = 2.05 * mods.startLaunchScale;
   return {
     ...racer,
     startReactionPending: false,
     startReactionMs: reactionMs,
     startGrade: 'late',
-    velocity: 2.05,
-    peakVelocity: Math.max(racer.peakVelocity, 2.05),
+    velocity: lateVel,
+    peakVelocity: Math.max(racer.peakVelocity, lateVel),
     burstCharge: clamp(racer.burstCharge + 5, 0, 100),
     startBonusRemainingMs: 0,
     lastFeedback: {
@@ -322,6 +346,7 @@ const applyFinalBurst = (
     return racer;
   }
 
+  const mods = resolveAthleteModifiers(racer.identity);
   const grade = evaluateBurstTimingGrade(racer.burstGaugePos, difficulty);
   const chargeFactor = 0.45 + 0.55 * (clamp(racer.burstCharge, 0, 100) / 100);
 
@@ -331,8 +356,8 @@ const applyFinalBurst = (
 
   if (grade === 'perfect') {
     gradeFactor = 1;
-    durationMs = 4500;
-    instantKick = 0.85;
+    durationMs = 5400;
+    instantKick = 1.35;
   } else if (grade === 'good') {
     gradeFactor = 0.7;
     durationMs = 3600;
@@ -343,10 +368,14 @@ const applyFinalBurst = (
     instantKick = 0.22;
   }
 
-  const combinedPower = clamp(chargeFactor * gradeFactor, 0.15, 1);
+  const combinedPower = clamp(
+    chargeFactor * gradeFactor * mods.burstPowerScale,
+    0.15,
+    1.08
+  );
   const boostedVelocity = Math.min(
     MAX_REFERENCE_SPEED,
-    racer.velocity + instantKick * chargeFactor
+    racer.velocity + instantKick * chargeFactor * mods.burstPowerScale
   );
   const gradeLabel = grade.toUpperCase();
 
@@ -577,11 +606,12 @@ export const stepRacerState = (
   const nextBurstPower = nextBurstRemainingMs > 0 ? next.activeBurstPower : 0;
 
   // Stamina drain & recovery (0 drain during active burst)
+  const mods = resolveAthleteModifiers(next.identity);
   let stamina = next.stamina;
   if (!burstActive) {
     if (next.isSprinting) {
       stamina = clamp(
-        stamina - difficulty.stamina.drainPerSec * dtSec,
+        stamina - difficulty.stamina.drainPerSec * mods.staminaDrainScale * dtSec,
         0,
         STAMINA_MAX
       );
@@ -626,20 +656,23 @@ export const stepRacerState = (
   let rate = 0.95;
 
   if (burstActive) {
+    const isPerfectBurst = next.burstGrade === 'perfect';
+    const burstBoostScalar = isPerfectBurst ? 1.85 : 1.45;
     targetSpeed =
-      (MAX_SPRINT_SPEED_HIGH_STAMINA + 1.45 * next.activeBurstPower) *
+      (MAX_SPRINT_SPEED_HIGH_STAMINA * mods.topSpeedScale +
+        burstBoostScalar * next.activeBurstPower) *
       next.paceMultiplier;
-    rate = 5.5;
+    rate = isPerfectBurst ? 7.8 : 5.5;
   } else if (next.isSprinting) {
     const driveSpec = getDriveSprintTargetAndRate(stamina, isExhausted);
     const startBonus =
       next.startBonusRemainingMs > 0
-        ? next.startGrade === 'perfect'
-          ? 0.45
-          : 0.2
+        ? (next.startGrade === 'perfect' ? 0.45 : 0.2) * mods.startLaunchScale
         : 0;
-    targetSpeed = (driveSpec.target + startBonus) * next.paceMultiplier;
-    rate = driveSpec.rate;
+    targetSpeed =
+      (driveSpec.target * mods.topSpeedScale + startBonus) *
+      next.paceMultiplier;
+    rate = driveSpec.rate * mods.accelScale;
   } else {
     targetSpeed = RECOVERY_COAST_SPEED * next.paceMultiplier;
   }
@@ -931,6 +964,7 @@ export const toHudSnapshot = (session: RaceSessionState): SprintHudSnapshot => {
     playerRank: computeLivePlayerRank(session),
     totalRacers: session.racers.length,
     playerFinished: racer.finished,
+    playerFinishTimeMs: racer.finishTimeMs,
     racers: renderRacers,
     raceResult,
     startReactionPending: racer.startReactionPending,

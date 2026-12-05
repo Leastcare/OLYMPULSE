@@ -12,6 +12,7 @@
     "../src/client/module.d.ts",
     "../src/client/config/**/*.ts",
     "../src/client/engine/**/*.ts",
+    "../src/client/keirin/**/*.ts",
     "../src/client/three/**/*.ts",
     "../src/client/types/**/*.ts",
     "../src/shared/**/*.ts"

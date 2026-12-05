@@ -234,7 +234,11 @@ export const applyCpuDecisions = (
   let nextSession = session;
 
   for (const racer of nextSession.racers) {
-    if (racer.identity.controller !== 'cpu' || racer.finished) {
+    if (
+      racer.racerId === nextSession.primaryRacerId ||
+      racer.identity.controller !== 'cpu' ||
+      racer.finished
+    ) {
       continue;
     }
 
