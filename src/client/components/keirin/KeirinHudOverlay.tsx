@@ -1,14 +1,13 @@
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { KEIRIN_ROSTER } from '../../keirin/config';
 import type { KeirinEffortMode, KeirinHudSnapshot } from '../../keirin/types';
+import { UnifiedSoundControl } from '../SoundControlModal';
 
 type KeirinHudOverlayProps = {
   hud: KeirinHudSnapshot;
   isMobileLayout: boolean;
   isPortrait: boolean;
-  soundEnabled: boolean;
   touchSteerValue: number;
-  onToggleSound: () => void;
   onTogglePause: () => void;
   onSkipIntro: () => void;
   onResetToSetup: () => void;
@@ -33,9 +32,7 @@ export const KeirinHudOverlay = ({
   hud,
   isMobileLayout,
   isPortrait,
-  soundEnabled,
   touchSteerValue,
-  onToggleSound,
   onTogglePause,
   onSkipIntro,
   onResetToSetup,
@@ -225,20 +222,20 @@ export const KeirinHudOverlay = ({
 
       {/* Top Broadcast Bug & Lap/Distance/Position Strip */}
       {!isIntro && (
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 px-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))]">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center overflow-hidden rounded border border-white/15 bg-[#0b0f17]/92 shadow-lg">
-            <span className="bg-orange-500 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-slate-950">
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-1.5 px-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:flex-nowrap sm:gap-2 sm:px-[max(0.75rem,env(safe-area-inset-left))] sm:pr-[max(0.75rem,env(safe-area-inset-right))]">
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex items-center overflow-hidden rounded border border-white/15 bg-[#0b0f17]/94 shadow-lg">
+            <span className="bg-orange-500 px-1.5 py-1 text-[10px] font-black uppercase tracking-wider text-slate-950 sm:px-2">
               KEIRIN
             </span>
-            <span className="px-2.5 py-1 font-mono text-[11px] font-black text-white tabular-nums">
-              LAP {hud.currentLap}/{hud.totalLaps}
+            <span className="px-2 py-1 font-mono text-[10px] font-black text-white tabular-nums sm:px-2.5 sm:text-[11px]">
+              L{hud.currentLap}/{hud.totalLaps}
             </span>
-            <span className="border-l border-white/15 px-2.5 py-1 font-mono text-[11px] font-bold text-[#e5b842] tabular-nums">
-              {hud.distanceRemainingMeters}M LEFT
+            <span className="border-l border-white/15 px-2 py-1 font-mono text-[10px] font-bold text-[#e5b842] tabular-nums sm:px-2.5 sm:text-[11px]">
+              {hud.distanceRemainingMeters}M
             </span>
             <span
-              className={`hidden border-l border-white/15 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider sm:inline ${
+              className={`border-l border-white/15 px-2 py-1 text-[9px] font-extrabold uppercase tracking-wider sm:px-2.5 sm:text-[10px] ${
                 hud.phase === 'sprint'
                   ? 'text-cyan-300'
                   : hud.phase === 'derny-exit'
@@ -248,27 +245,27 @@ export const KeirinHudOverlay = ({
             >
               {hud.phase === 'sprint'
                 ? hud.distanceRemainingMeters <= 250
-                  ? 'BELL LAP • SPRINT'
+                  ? 'BELL • SPRINT'
                   : 'SPRINT OPEN'
                 : hud.phase === 'derny-exit'
-                  ? 'DERNY EXITING'
-                  : 'PACED PACK'}
+                  ? 'DERNY EXIT'
+                  : 'PACED'}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1">
             <span
-              className={`border border-white/15 bg-[#0b0f17]/92 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${effort.color}`}
+              className={`border border-white/15 bg-[#0b0f17]/92 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider sm:text-[10px] ${effort.color}`}
             >
               {effort.label}
             </span>
             {hud.playerIsDrafting && (
-              <span className="animate-broadcast-in border border-cyan-400/60 bg-cyan-950/90 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-cyan-200">
+              <span className="animate-broadcast-in border border-cyan-400/60 bg-cyan-950/90 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-cyan-200 sm:text-[10px]">
                 SLIPSTREAM DRAFT
               </span>
             )}
             {hud.playerContactReason && (
-              <span className="animate-broadcast-in border border-rose-400/70 bg-rose-950/92 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-rose-200">
+              <span className="animate-broadcast-in border border-rose-400/70 bg-rose-950/92 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-rose-200 sm:text-[10px]">
                 {hud.playerContactReason === 'rear-wheel'
                   ? 'WHEEL CLIP -SPD'
                   : hud.playerContactReason === 'side-rub'
@@ -279,16 +276,16 @@ export const KeirinHudOverlay = ({
           </div>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-1.5">
-          <div className="flex items-center gap-2 rounded border border-white/15 bg-[#0b0f17]/92 px-2.5 py-1 shadow-lg">
-            <span className="font-mono text-xs font-black text-[#e5b842] tabular-nums">
-              {hud.playerPosition}/{hud.totalRiders}
+        <div className="pointer-events-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+          <div className="flex items-center gap-1.5 rounded border border-white/15 bg-[#0b0f17]/94 px-2 py-1 shadow-lg sm:gap-2 sm:px-2.5">
+            <span className="font-mono text-[11px] font-black text-[#e5b842] tabular-nums sm:text-xs">
+              #{hud.playerPosition}/{hud.totalRiders}
             </span>
             <span className="h-3 w-px bg-white/15" />
-            <span className="font-mono text-xs font-black text-white tabular-nums">
-              {hud.playerSpeedKmh} KM/H
+            <span className="font-mono text-[11px] font-black text-white tabular-nums sm:text-xs">
+              {hud.playerSpeedKmh} <span className="text-[9px] font-bold text-slate-400">KM/H</span>
               {accelSurge > 0.15 && (
-                <span className="ml-1 text-[10px] text-emerald-300">▲</span>
+                <span className="ml-0.5 text-[9px] text-emerald-300">▲</span>
               )}
             </span>
             <span className="hidden h-3 w-px bg-white/15 sm:inline" />
@@ -297,20 +294,18 @@ export const KeirinHudOverlay = ({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={onToggleSound}
-            className="cursor-pointer rounded border border-white/15 bg-[#0b0f17]/88 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-200 hover:border-white/35"
-          >
-            {soundEnabled ? 'SFX' : 'MUTE'}
-          </button>
+          <UnifiedSoundControl
+            compact
+            title="Keirin • Sound Controls"
+            className="px-2 py-1"
+          />
 
           <button
             type="button"
             onClick={onTogglePause}
-            className="cursor-pointer rounded border border-white/20 bg-[#0b0f17]/88 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-white hover:border-orange-400"
+            className="cursor-pointer rounded border border-white/20 bg-[#0b0f17]/90 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-white hover:border-orange-400 sm:px-2.5"
           >
-            {isPaused ? 'RESUME' : 'PAUSE'}
+            {isPaused ? 'GO' : 'II'}
           </button>
         </div>
       </header>
@@ -397,24 +392,24 @@ export const KeirinHudOverlay = ({
                   } ${isPortrait ? 'h-16 w-[44%]' : 'h-14 w-48'}`}
                 >
                   <span
-                    className={`text-[10px] font-black uppercase transition-colors ${
+                    className={`relative z-10 text-[10px] font-black uppercase transition-colors ${
                       touchSteerValue < -0.1 ? 'text-orange-300' : 'text-slate-400'
                     }`}
                   >
                     ◀ IN
                   </span>
-                  <span className="text-[9px] font-bold uppercase tracking-wider text-slate-300">
+                  <span className="relative z-10 rounded bg-[#10151e]/85 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-200">
                     STEER
                   </span>
                   <span
-                    className={`text-[10px] font-black uppercase transition-colors ${
+                    className={`relative z-10 text-[10px] font-black uppercase transition-colors ${
                       touchSteerValue > 0.1 ? 'text-orange-300' : 'text-slate-400'
                     }`}
                   >
                     OUT ▶
                   </span>
                   <div
-                    className="pointer-events-none absolute top-1 bottom-1 w-2.5 -translate-x-1/2 rounded-xs bg-orange-400 shadow"
+                    className="pointer-events-none absolute top-1 bottom-1 z-0 w-2.5 -translate-x-1/2 rounded-xs bg-orange-400/90 shadow"
                     style={{ left: `${(touchSteerValue + 1) * 50}%` }}
                   />
                 </div>
@@ -443,7 +438,7 @@ export const KeirinHudOverlay = ({
                     RIDE
                   </span>
                   <span className="mt-0.5 text-[9px] font-bold leading-tight opacity-85">
-                    Tap Accel • Hold Cruise • Rapid-Tap Sprint
+                    Tap Accel • Hold Cruise • Fast Sprint
                   </span>
                 </button>
               </div>

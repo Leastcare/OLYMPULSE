@@ -4,13 +4,14 @@ import type {
   PistolTargetStatus,
   PistolZone,
 } from '../../pistol/types';
+import { UnifiedSoundControl } from '../SoundControlModal';
 
 type PistolHudOverlayProps = {
   hud: PistolCompetitionHudSnapshot;
   timerBarRef: RefObject<HTMLDivElement | null>;
+  thumbRingRef: RefObject<HTMLDivElement | null>;
+  thumbKnobRef: RefObject<HTMLDivElement | null>;
   showFireButton: boolean;
-  soundEnabled: boolean;
-  onToggleSound: () => void;
   onTogglePause: () => void;
   onRestart: () => void;
   onReturnToHub: () => void;
@@ -49,9 +50,9 @@ const hudButtonClass =
 export const PistolHudOverlay = ({
   hud,
   timerBarRef,
+  thumbRingRef,
+  thumbKnobRef,
   showFireButton,
-  soundEnabled,
-  onToggleSound,
   onTogglePause,
   onRestart,
   onReturnToHub,
@@ -60,6 +61,16 @@ export const PistolHudOverlay = ({
   const showHud = hud.status !== 'idle' && !hud.resultsVisible;
   const lastShot = hud.lastShot;
   const lowTime = hud.status === 'series' && hud.secondsRemaining <= 2;
+  const pastHits = hud.completedRounds.reduce(
+    (sum, r) => sum + r.innerHits + r.outerHits,
+    0
+  );
+  const currentHits = hud.targetStatuses.filter((s) => s === 'scored').length;
+  const accuracyPct =
+    hud.shotsFiredTotal > 0
+      ? Math.round(((pastHits + currentHits) / hud.shotsFiredTotal) * 100)
+      : 100;
+  const shotsRemainingRound = Math.max(0, 5 - hud.shotsFired);
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20 select-none">
@@ -81,14 +92,10 @@ export const PistolHudOverlay = ({
             >
               Pause
             </button>
-            <button
-              type="button"
-              className={hudButtonClass}
-              onClick={onToggleSound}
-              aria-pressed={soundEnabled}
-            >
-              {soundEnabled ? 'Sfx On' : 'Sfx Off'}
-            </button>
+            <UnifiedSoundControl
+              title="25m Pistol • Sound Controls"
+              className="pointer-events-auto rounded-none px-2.5 py-1.5"
+            />
           </div>
 
           {/* Countdown clock + yellow bar: both read the live round timer. */}
@@ -141,17 +148,17 @@ export const PistolHudOverlay = ({
             )}
           </div>
 
-          {/* Compact score strip: bottom centre on desktop, above FIRE on touch. */}
+          {/* Compact score strip: bottom centre on desktop, clear above touch controls on mobile. */}
           <div
             className={`absolute flex flex-col gap-1 ${
               showFireButton
-                ? 'bottom-[120px] right-2 items-end'
+                ? 'bottom-[138px] inset-x-2 items-center'
                 : 'bottom-3 left-1/2 -translate-x-1/2 items-center'
             }`}
           >
             <div
-              className={`flex items-center gap-2 border border-white/25 bg-[#0b0f17]/92 px-2.5 py-2 shadow-[0_2px_10px_rgba(0,0,0,0.6)] ${
-                showFireButton ? 'max-w-[240px] flex-wrap justify-end' : ''
+              className={`flex items-center gap-2 border border-white/25 bg-[#0b0f17]/92 px-2.5 py-2 shadow-[0_4px_14px_rgba(0,0,0,0.65)] ${
+                showFireButton ? 'max-w-[348px] flex-wrap justify-center' : ''
               }`}
             >
               <div
@@ -206,14 +213,25 @@ export const PistolHudOverlay = ({
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 bg-[#0b0f17]/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-100 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+            <div className="flex flex-wrap items-center justify-center gap-2 border border-white/10 bg-[#0b0f17]/85 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-100 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
               <span>
-                Shots {hud.shotsFiredTotal}/{hud.shotOpportunities}
+                Ammo {shotsRemainingRound}/5
               </span>
-              <span className="hidden [@media(pointer:fine)]:inline">
-                Mouse aim • Click fire • Esc pause
+              <span className="text-slate-400">•</span>
+              <span>
+                Acc {accuracyPct}%
               </span>
-              <span className="[@media(pointer:fine)]:hidden">Drag to aim</span>
+              {hud.activeTargetIndex !== null && (
+                <>
+                  <span className="text-slate-400">•</span>
+                  <span className="text-[#f5c518]">
+                    T{5 - hud.activeTargetIndex}
+                  </span>
+                </>
+              )}
+              <span className="hidden [@media(pointer:fine)]:inline text-slate-400">
+                • Mouse aim • Click fire • Esc pause
+              </span>
               {lastShot && (
                 <span
                   key={lastShot.seq}
@@ -233,15 +251,46 @@ export const PistolHudOverlay = ({
           </div>
 
           {showFireButton && (
-            <button
-              type="button"
-              onPointerDown={onFirePointerDown}
-              onContextMenu={(e) => e.preventDefault()}
-              className="pointer-events-auto absolute bottom-4 right-4 flex h-24 w-24 touch-none select-none items-center justify-center rounded-full border-4 border-orange-300 bg-orange-500 text-lg font-black uppercase tracking-wider text-slate-950 shadow-[0_0_0_4px_rgba(8,11,16,0.6)] active:scale-95 active:bg-orange-400"
-              aria-label="Fire"
-            >
-              Fire
-            </button>
+            <>
+              {/* Enlarged visual thumb-aim joystick closer to centre — exact aim math/sensitivity untouched */}
+              <div
+                ref={thumbRingRef}
+                data-control="pistol-joystick"
+                data-active="false"
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-3 left-8 flex h-[124px] w-[124px] items-center justify-center rounded-full border-2 border-white/35 bg-[radial-gradient(circle_at_35%_30%,rgba(255,255,255,0.16),rgba(10,14,22,0.9))] shadow-[0_10px_28px_rgba(0,0,0,0.75),0_0_0_2px_rgba(212,167,44,0.22),inset_0_3px_10px_rgba(255,255,255,0.18)] backdrop-blur-[2px] transition-colors data-[active=true]:border-[#f5c518] data-[active=true]:shadow-[0_0_26px_rgba(245,197,24,0.42),inset_0_2px_10px_rgba(255,255,255,0.25)]"
+              >
+                <div className="pointer-events-none absolute inset-2.5 rounded-full border border-dashed border-[#f5c518]/35" />
+                <span className="pointer-events-none absolute top-1.5 h-1.5 w-0.5 rounded-full bg-[#f5c518]/75" />
+                <span className="pointer-events-none absolute bottom-1.5 h-1.5 w-0.5 rounded-full bg-white/35" />
+                <span className="pointer-events-none absolute left-1.5 h-0.5 w-1.5 rounded-full bg-white/35" />
+                <span className="pointer-events-none absolute right-1.5 h-0.5 w-1.5 rounded-full bg-white/35" />
+                <span className="pointer-events-none absolute top-3 text-[8px] font-black uppercase tracking-[0.2em] text-[#f5c518]/90">
+                  Aim
+                </span>
+                <div
+                  ref={thumbKnobRef}
+                  className="pointer-events-none flex h-14 w-14 items-center justify-center rounded-full border-2 border-white/75 bg-[radial-gradient(circle_at_35%_28%,#64748b,#1e293b_65%,#0f172a)] shadow-[0_6px_16px_rgba(0,0,0,0.82),inset_0_2px_5px_rgba(255,255,255,0.38)] transition-transform duration-75 ease-out"
+                >
+                  <div className="h-4 w-4 rounded-full border border-[#f5c518]/80 bg-[#f5c518]/25 flex items-center justify-center">
+                    <div className="h-2 w-2 rounded-full bg-[#f5c518] shadow-[0_0_8px_rgba(245,197,24,0.95)]" />
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onPointerDown={onFirePointerDown}
+                onContextMenu={(e) => e.preventDefault()}
+                className="pointer-events-auto absolute bottom-4 right-4 flex h-[108px] w-[108px] touch-none select-none flex-col items-center justify-center rounded-full border-[5px] border-slate-900/95 bg-[radial-gradient(circle_at_35%_28%,#fb923c,#ea580c_68%,#9a3412)] text-white shadow-[0_10px_24px_rgba(0,0,0,0.7),0_0_0_2px_rgba(251,146,60,0.55),inset_0_3px_8px_rgba(255,255,255,0.42)] transition-transform active:scale-95 active:brightness-110"
+                aria-label="Fire"
+              >
+                <span className="mb-0.5 h-3.5 w-3.5 rounded-full border-2 border-white/90 bg-white/15" />
+                <span className="text-base font-black uppercase tracking-[0.16em] drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]">
+                  Fire
+                </span>
+              </button>
+            </>
           )}
         </>
       )}

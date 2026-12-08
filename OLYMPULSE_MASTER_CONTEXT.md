@@ -50,16 +50,17 @@
 
 | Event | Code | Status |
 |---|---|---|
-| 100m Dash | `src/client/engine`, `src/client/three`, `src/client/config`, `components/SprintRaceView.tsx` and friends | Complete. Committed (`ba3ac77` and earlier). Playtested on desktop Reddit in M2 (documented). Physical mobile WebView test pending. |
-| Keirin Cycling | `src/client/keirin`, `components/keirin` | Complete, phases 1–10. Committed (`2cd53ed`). Desktop Reddit playtest approved by the user (documented). Physical mobile test pending. |
-| 25m Rapid-Fire Pistol | `src/client/pistol`, `components/pistol`, `hooks/usePistolEngine.ts` | Six-round competition with AI, 0–10 ring scoring, athletes, arena, podium and audio. Committed for the first time in the handoff commit. No Reddit or device playtest. |
-| Boxing Championship | `src/client/boxing`, `components/boxing` | M0–M7 plus the M7 final refinement. Committed for the first time in the handoff commit. Local headless-browser emulation only; **no Reddit, phone or gamepad test**. |
+| Opening Splash & Leaderboards | `splash.tsx`, `game.tsx`, `ChampionshipLeaderboardPanel.tsx`, `leaderboardService.ts`, `SoundControlModal.tsx` | Polished (2026-12-09): fullscreen `olympulse-splash-arena.png` + central `olympulse-logo-master.png`, `FOUR SPORTS. ONE CHAMPION.` & pulsing `TAP TO START`; Top-3 Podium + scrollable Top-10 leaderboard list; cross-event unified Sound/Audio Mixer persisted via `olympulse.audio.v1`. Headless Chrome QA verified; live Devvit Redis playtest pending. |
+| 100m Dash | `src/client/engine`, `src/client/three`, `src/client/config`, `components/SprintRaceView.tsx` and friends | Complete + polished (2026-12-08/09: surrounding stands/crowd, RED ribbon, `Falling Down` false-start clip, mobile celebration delay/camera lock, procedural Web Audio + `"Three, Two, One, Set, Go!"` voice countdown, dynamic procedural crowd swells/cheers/whistles, unified sound mixer, rapid-tap fatigue threshold, shared loading overlay). Desktop Reddit playtested in M2 (documented); physical mobile WebView test pending. |
+| Keirin Cycling | `src/client/keirin`, `components/keirin` | Complete, phases 1–10 + polish (2026-12-08/09: track-curve portrait/turn camera fix, portrait HUD fit, oval stands/crowd, velodrome Web Audio + varied bell/sprint crowd reactions, unified sound mixer, shared loading overlay). Desktop Reddit playtest approved in M4 (documented); physical mobile WebView test pending. |
+| 25m Rapid-Fire Pistol | `src/client/pistol`, `components/pistol`, `hooks/usePistolEngine.ts` | Six-round competition with AI, 0–10 ring scoring, athletes, arena, podium + final polish (2026-12-08/09: full event Web Audio suite + hall applause/cheers, unified sound mixer, enlarged visual mobile thumbpad & trigger Fire button, exact centered `(0,0)` / `50%/50%` default aim across rounds/restarts, indoor range polish, live accuracy/ammo HUD, event loading overlay). `256/256` unit + headless QA verified; no Reddit or phone playtest. |
+| Boxing Championship | `src/client/boxing`, `components/boxing` | M0–M7 plus final polish & official branding/leaderboard integration (2026-12-08/09: camera-relative adaptive WASD/joystick movement, red boxing-glove joystick + non-overlapping `390x844`/`360x740` portrait combat buttons, portrait ring camera framing, smooth `1.45s` entry camera blend, reduced GC/HUD polling overhead, event loading overlay, `PREVIEW` badge removed from Hub, shared audio mixer + varied pitched crowd bursts). `256/256` unit + `m7r_regress_check` 23/23 verified; **no Reddit, phone or gamepad test**. |
 
 **Purpose of the Boxing Championship.** The fourth and most complex event: a head-to-head fighting game with real collision combat, a six-character roster, an AI opponent, a referee, walkouts, a stadium, a tournament with medals and a 1v1 exhibition mode. It is also the template for future combat sports and for eventual multiplayer.
 
 **Long-term direction** (roadmap):
 - real-device and Reddit playtests of every event
-- a persistence and leaderboard backend (the server is still the starter template)
+- end-to-end verification of the newly implemented Devvit Redis championship leaderboard backend in live Reddit WebView runtime
 - multiplayer across events, in a dedicated planning phase, only after explicit user approval
 - no new sports without explicit approval
 
@@ -186,9 +187,9 @@ Everything after `2cd53ed` (all pistol and boxing work and later docs) had never
 
 ### 3.3 Backend
 
-- `src/server/index.ts` is Hono. `routes/api.ts` is still the starter counter on Redis.
+- `src/server/index.ts` is Hono. `routes/api.ts` mounts the starter routes plus `routes/leaderboard.ts` delegating to `src/server/leaderboardService.ts` (`GET /api/leaderboard`, `GET /api/leaderboard/records`, `POST /api/leaderboard/submit` using `@devvit/web/server` `context.userId`/`reddit.getCurrentUser()` and Redis Sorted Sets + Hashes with `watch`/`multi`/`exec` transactions across difficulty-separated Daily, Weekly, and All-Time boards plus permanent per-account Personal Bests and attempt history).
 - `routes/menu.ts`, `forms.ts` and `triggers.ts` hold the starter Devvit hooks.
-- **There is no persistence or leaderboard yet.** Boxing tournaments are kept in memory for the session only.
+- **Session vs. Persistent Storage:** Boxing multi-bout tournament brackets remain in memory for the session; every valid completed performance across all four events (regardless of win/loss) submits to `/api/leaderboard/submit` when hosted in Devvit runtime.
 
 ### 3.4 Boxing architecture (`src/client/boxing/`, `src/client/components/boxing/`; inferred from code and reports)
 
@@ -528,16 +529,11 @@ Liam vs Marcus is 0.73. These are AI-vs-AI only, with about ±0.25 noise on the 
 - **Balance:** tested AI vs AI only; player-vs-AI balance has not been validated. Liam is the weakest AI fighter, and Santa vs Liam (1.64) is the widest gap.
 - **Uppercut:** usually registers on the chest (body) target rather than the head.
 - **Hook:** can miss a defender who is still reacting to a previous hit.
-- **Hub labels are stale** (inferred from code, `src/client/game.tsx`):
-  - the boxing card says "PREVIEW … gameplay arrives in the next milestone"
-  - the header says "3 Playable Events"
-  - a comment says "M1 scene preview, no gameplay yet"
-
-  The hub was deliberately not touched in boxing milestones, so this needs the user's approval to fix.
+- **Hub labels & Championship Leaderboards (updated 2026-12-08):** Stale `PREVIEW` / `3 Playable Events` labels in `src/client/game.tsx` have been resolved (`4 Playable Events`, `TOURNAMENT • 1V1`), official OLYMPULSE branding assets are integrated (`public/branding/`), and difficulty-separated Personal Bests + Daily/Weekly/All-Time leaderboards + My Records (`GET /api/leaderboard`, `GET /api/leaderboard/records`, `POST /api/leaderboard/submit`) are implemented and verified with `255/255` unit tests and E2E headless Chromium (live Reddit Devvit Redis verification still pending).
 - **Cache-busting** relies on manual `?v=` bumps.
 - **Download size:** about 52 MB of GLBs ship across all events (boxing about 21 MB). The select screen preloads all six boxers. No KTX2 texture compression is used.
 - **Draw calls:** the ring's 166 meshes are not merged (about 164 draw calls in a fight).
-- **Persistence:** session-only (no Redis or `localStorage` tournament storage).
+- **Tournament resume:** Boxing multi-bout tournament brackets remain session-only (in-memory), while completed matches submit to the championship leaderboard backend.
 - **Referee model:** a red card fragment remains in his hand, and his shirt is football-style. The Viking's axe is fused to his back.
 
 ### 7.2 Not yet verified (needs the user or real hardware)
@@ -560,13 +556,13 @@ Liam vs Marcus is 0.73. These are AI-vs-AI only, with about ±0.25 noise on the 
 - character voice taunts (no licensed recordings exist)
 - dedicated forward/back step clips, weave counters, stagger clips
 - KTX2 textures and a ring mesh merge
-- persistence and leaderboards
+- mid-tournament save/resume persistence (leaderboards already added in `routes/leaderboard.ts`)
 - multiplayer (committed, but not before approval)
 
 ### 7.5 Other events
 
 - **Pistol:** no Reddit or device playtest; +7 geometries after a restart; `magazine_out` clip loaded but unused; audio not heard by a person.
-- **100m Dash and Keirin:** physical mobile WebView test pending.
+- **100m Dash and Keirin:** physical mobile WebView test and audible check of the new Web Audio engines pending (2026-12-08 polish verified by 245/245 unit tests, static checks, build, and local hardware-GPU headless Chrome).
 
 ---
 
@@ -585,7 +581,7 @@ Full per-file detail: `BOXING_M7_ASSET_MANIFEST.md` (boxing), `BOXING_ASSET_PREP
 | `volt_athlete`, `nova_concept_a`, `terra_athlete`, `aether_athlete`, `apex_athlete`, `solar_athlete` `.glb` | `src/client/assets/models/` | Athletes (100m, Keirin, pistol) | Made in Blender + MPFB2 with CC0 MakeHuman packs (project pipeline) | MPFB2 output with CC0 assets: original, redistributable | None |
 | `keirin_track_bike`, `keirin_derny`, `keirin_aero_helmet`, `pistol_set` `.glb` | same | Keirin and pistol props | Built by project Blender scripts | Original | None |
 | `pistol-kit/*_shooting_kit.glb` and 18 map PNGs | `models/pistol-kit/` | Shooting kits | `art-source/pistol-gfx/build_shooter_kit.py` | Original | None |
-| `nova-poc-v3-anims.glb` (16 clips), `pistol-kit/pistol-anims-{pose,dance,magazine}.glb` | `models/`, `models/pistol-kit/` | Shared athlete and pistol animation | **Mixamo** clips retargeted and baked onto the MPFB2 skeleton | Mixamo terms allow use in games; raw files may not be redistributed standalone. These are baked derivatives that ship inside the game | None required |
+| `nova-poc-v3-anims.glb` (16 clips; `falling` updated from `Falling Down.fbx`), `pistol-kit/pistol-anims-{pose,dance,magazine}.glb` | `models/`, `models/pistol-kit/` | Shared athlete and pistol animation | **Mixamo** clips retargeted and baked onto the MPFB2 skeleton | Mixamo terms allow use in games; raw files may not be redistributed standalone. These are baked derivatives that ship inside the game | None required |
 | `xbot-character.glb`, `animations.glb` | `models/` | 100m Dash fallback runners | **Mixamo X Bot** character and clips converted to GLB (committed since `ba3ac77`) | Ship in the game as a fallback; acceptable inside a game build. **Flag:** they are close to the raw Mixamo files, so do not publish them as a standalone download, and consider removing them from a *public* repository | None |
 | `boxer-red`, `boxer-blue`, `boxer-santa`, `boxer-queen`, `boxer-viking`, `boxer-toddler`, `referee`, `ring` `.glb` | `models/boxing/` | Boxing characters, referee, ring | **User-supplied** auto-rig-generator models (`art-source/boxing/source/`), processed by `prep_boxers.py` / `m7_rig_referee.py` | **Ownership and licence unconfirmed.** The user must confirm the rights before any public release | Unknown |
 | `boxer-anims-stage1.glb`, `boxer-anims-m7.glb` (+ `.meta.json`), `uppercut_v2` and `hook_v2` inside `boxer-anims-m7b.glb` | `models/boxing/` | Boxing clips | **KinemIQ** boxing FBX library (user-supplied), retargeted and baked | **Licence not recorded in the repository.** Must be confirmed | Unknown |

@@ -10,7 +10,10 @@ import { BroadcastCameraRig } from './cameraRig';
 import { createMixamoAthleteActor } from './MixamoAthleteActor';
 import type { MixamoAthleteActor } from './MixamoAthleteActor';
 import { loadMixamoAssets } from './mixamoAssetLoader';
-import type { MixamoAssetBundle } from './mixamoAssetLoader';
+import type {
+  AssetLoadProgressHandler,
+  MixamoAssetBundle,
+} from './mixamoAssetLoader';
 import { STADIUM_PALETTE } from './palette';
 import { resolveRosterTeamId } from './rosterModelSpec';
 import type { RosterTeamId } from './rosterModelSpec';
@@ -18,6 +21,7 @@ import type { RosterTeamId } from './rosterModelSpec';
 type StadiumControllerOptions = {
   container: HTMLElement;
   getSnapshot: () => RaceRenderSnapshot;
+  onLoadProgress?: AssetLoadProgressHandler;
   onAssetsReady?: () => void;
   onPortraitsReady?: (portraits: Partial<Record<RosterTeamId, string>>) => void;
   onFallbackTo2D: (reason: string) => void;
@@ -58,6 +62,7 @@ const computePackFocusDistance = (
 export class StadiumSceneController {
   private readonly container: HTMLElement;
   private readonly getSnapshot: () => RaceRenderSnapshot;
+  private readonly onLoadProgress: AssetLoadProgressHandler | undefined;
   private readonly onAssetsReady: (() => void) | undefined;
   private readonly onPortraitsReady:
     | ((portraits: Partial<Record<RosterTeamId, string>>) => void)
@@ -83,6 +88,7 @@ export class StadiumSceneController {
   constructor(options: StadiumControllerOptions) {
     this.container = options.container;
     this.getSnapshot = options.getSnapshot;
+    this.onLoadProgress = options.onLoadProgress;
     this.onAssetsReady = options.onAssetsReady;
     this.onPortraitsReady = options.onPortraitsReady;
     this.onFallbackTo2D = options.onFallbackTo2D;
@@ -143,7 +149,7 @@ export class StadiumSceneController {
     this.lastFrameMs = performance.now();
     this.startLoop();
 
-    void loadMixamoAssets()
+    void loadMixamoAssets(this.onLoadProgress)
       .then((assets) => {
         if (this.disposed) return;
         this.mixamoAssets = assets;
@@ -152,6 +158,7 @@ export class StadiumSceneController {
         if (assets.mode === 'roster') {
           this.captureRosterPortraits(snapshot);
         }
+        this.onLoadProgress?.(1, 'Stadium Ready');
         this.onAssetsReady?.();
       })
       .catch((error: unknown) => {
@@ -173,8 +180,14 @@ export class StadiumSceneController {
 
     const size = 144;
     let renderTarget: THREE.WebGLRenderTarget | null = null;
+    const prevExposure = this.renderer.toneMappingExposure;
+    const portraitHemi = new THREE.HemisphereLight(0xf8fafc, 0x475569, 1.55);
+    const portraitKey = new THREE.DirectionalLight(0xfff6eb, 2.2);
+    const portraitRim = new THREE.DirectionalLight(0xe0f2fe, 0.95);
+    this.scene.add(portraitHemi, portraitKey, portraitKey.target, portraitRim, portraitRim.target);
     try {
       this.stadium.updateShadowFocus(0);
+      this.renderer.toneMappingExposure = 1.24;
       renderTarget = new THREE.WebGLRenderTarget(size, size, {
         minFilter: THREE.LinearFilter,
         magFilter: THREE.LinearFilter,
@@ -198,7 +211,7 @@ export class StadiumSceneController {
         actor.root.updateMatrixWorld(true);
         box.setFromObject(actor.root);
         const topY = Number.isFinite(box.max.y) ? box.max.y : 1.78;
-        const lookY = topY - 0.34;
+        const lookY = topY - 0.32;
         const chestZ = actor.root.position.z + 0.36;
 
         portraitCamera.position.set(
@@ -208,6 +221,15 @@ export class StadiumSceneController {
         );
         portraitCamera.lookAt(actor.root.position.x, lookY, chestZ);
         portraitCamera.updateProjectionMatrix();
+
+        // Position front three-point portrait lights cleanly in front of athlete's face
+        portraitKey.position.set(actor.root.position.x + 0.7, lookY + 0.65, chestZ - 1.45);
+        portraitKey.target.position.set(actor.root.position.x, lookY, chestZ);
+        portraitKey.target.updateMatrixWorld();
+
+        portraitRim.position.set(actor.root.position.x - 0.85, lookY + 0.45, chestZ - 0.85);
+        portraitRim.target.position.set(actor.root.position.x, lookY, chestZ);
+        portraitRim.target.updateMatrixWorld();
 
         this.renderer.setRenderTarget(renderTarget);
         this.renderer.clear();
@@ -242,6 +264,14 @@ export class StadiumSceneController {
       // Fall back cleanly to styled jersey cards if headless/GPU blocks pixel readback
       this.renderer.setRenderTarget(null);
     } finally {
+      this.renderer.toneMappingExposure = prevExposure;
+      this.scene.remove(
+        portraitHemi,
+        portraitKey,
+        portraitKey.target,
+        portraitRim,
+        portraitRim.target
+      );
       renderTarget?.dispose();
     }
   }
@@ -352,10 +382,20 @@ export class StadiumSceneController {
       );
       this.stadium.updateFinishTape(this.finishTapeState);
       if (this.finishTapeState.broken) {
-        this.stadium.finishTapeMaterial.color.setHex(0xfbbf24);
+        this.stadium.finishTapeMaterial.color.setHex(0xef4444);
       } else {
-        this.stadium.finishTapeMaterial.color.setHex(0xffffff);
+        this.stadium.finishTapeMaterial.color.setHex(0xdc2626);
       }
+
+      const crowdExcitement =
+        snapshot.status === 'finished'
+          ? 0.95
+          : snapshot.phase === 'finish' && snapshot.status === 'running'
+            ? 0.78
+            : snapshot.status === 'running'
+              ? 0.38
+              : 0.14;
+      this.stadium.updateCrowd(now * 0.001, crowdExcitement);
 
       this.renderer.render(this.scene, this.camera);
       this.rafId = requestAnimationFrame(renderFrame);

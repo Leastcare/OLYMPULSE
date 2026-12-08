@@ -587,4 +587,85 @@ void describe('Stage 2 Sprint Engine & Difficulty Integration', () => {
     );
     assert.ok((s4.p1?.finishTimeMs ?? 0) < (s4.p2?.finishTimeMs ?? 0));
   });
+
+  void it('penalizes rapid tapping with progressive fatigue while well-paced sprinting stays unaffected', () => {
+    const setupRunner = () => {
+      let session = startSessionCountdown({
+        difficultyId: 'intermediate',
+        setDelayMs: 1000,
+      });
+      while (session.status === 'countdown') {
+        session = stepRaceSession(session, 25);
+      }
+      for (let i = 0; i < 8; i++) {
+        session = stepRaceSession(session, 25);
+      }
+      session = applyRaceInputEvent(
+        session,
+        createRaceInputEvent(session.primaryRacerId, session.elapsedMs, 'ACTION_PRESS')
+      );
+      session = applyRaceInputEvent(
+        session,
+        createRaceInputEvent(session.primaryRacerId, session.elapsedMs, 'SPRINT_HOLD')
+      );
+      return session;
+    };
+
+    // Runner A: Paced hold-coast-hold (well above tap threshold)
+    let paced = setupRunner();
+    for (let i = 0; i < 240 && paced.status === 'running'; i++) {
+      const r = getPrimaryRacer(paced);
+      if (r.isSprinting && r.stamina <= 46) {
+        paced = applyRaceInputEvent(
+          paced,
+          createRaceInputEvent(r.racerId, paced.elapsedMs, 'SPRINT_RELEASE')
+        );
+      } else if (!r.isSprinting && r.stamina >= 76) {
+        paced = applyRaceInputEvent(
+          paced,
+          createRaceInputEvent(r.racerId, paced.elapsedMs, 'SPRINT_HOLD')
+        );
+      }
+      paced = stepRaceSession(paced, 25);
+    }
+
+    // Runner B: Rapid tapping every ~150ms (75ms hold / 75ms release)
+    let spammer = setupRunner();
+    let maxTapFatigue = 0;
+    for (let i = 0; i < 240 && spammer.status === 'running'; i++) {
+      const r = getPrimaryRacer(spammer);
+      if (i % 6 === 3 && r.isSprinting) {
+        spammer = applyRaceInputEvent(
+          spammer,
+          createRaceInputEvent(r.racerId, spammer.elapsedMs, 'SPRINT_RELEASE')
+        );
+      } else if (i % 6 === 0 && !r.isSprinting) {
+        spammer = applyRaceInputEvent(
+          spammer,
+          createRaceInputEvent(r.racerId, spammer.elapsedMs, 'SPRINT_HOLD')
+        );
+      }
+      maxTapFatigue = Math.max(maxTapFatigue, getPrimaryRacer(spammer).tapFatigue ?? 0);
+      spammer = stepRaceSession(spammer, 25);
+    }
+
+    const pacedRacer = getPrimaryRacer(paced);
+    const spamRacer = getPrimaryRacer(spammer);
+    assert.equal(pacedRacer.tapFatigue ?? 0, 0);
+    assert.ok(maxTapFatigue > 0.5);
+    assert.ok(pacedRacer.distance > spamRacer.distance);
+
+    // Stopping rapid taps and holding/coasting lets tapFatigue recover smoothly
+    if (spamRacer.isSprinting) {
+      spammer = applyRaceInputEvent(
+        spammer,
+        createRaceInputEvent(spamRacer.racerId, spammer.elapsedMs, 'SPRINT_RELEASE')
+      );
+    }
+    const fatigueBeforeRest = getPrimaryRacer(spammer).tapFatigue ?? 0;
+    for (let i = 0; i < 60; i++) {
+      spammer = stepRaceSession(spammer, 25);
+    }
+    assert.ok((getPrimaryRacer(spammer).tapFatigue ?? 0) < fatigueBeforeRest);
+  });
 });

@@ -1,4 +1,7 @@
 import type { RaceResult, TimingGrade } from '../types/sprint';
+import type { LeaderboardSaveState } from '../hooks/useLeaderboardSubmit';
+import { LeaderboardSaveBadge } from './LeaderboardSaveBadge';
+import { OlympulseLogo } from './OlympulseLogo';
 
 type PodiumResultsCardProps = {
   result: RaceResult;
@@ -9,6 +12,9 @@ type PodiumResultsCardProps = {
   playerBurstGrade: TimingGrade | null;
   playerBurstChargeConsumed: number;
   playerPeakSpeedPercent: number;
+  saveState?: LeaderboardSaveState | undefined;
+  onRetrySave?: (() => void) | undefined;
+  onOpenLeaderboard?: (() => void) | undefined;
   onRaceAgain: () => void;
   onChangeDifficulty: () => void;
 };
@@ -43,6 +49,9 @@ export const PodiumResultsCard = ({
   playerBurstGrade,
   playerBurstChargeConsumed,
   playerPeakSpeedPercent,
+  saveState,
+  onRetrySave,
+  onOpenLeaderboard,
   onRaceAgain,
   onChangeDifficulty,
 }: PodiumResultsCardProps) => {
@@ -65,28 +74,31 @@ export const PodiumResultsCard = ({
     <section className="animate-broadcast-in border border-white/15 bg-[#0e131c]/95 p-3.5 shadow-2xl backdrop-blur-sm sm:p-4">
       {/* Broadcast Winner & Player Finish Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-        <div>
-          <div className="text-[9px] font-black uppercase tracking-[0.22em] text-[#d4a72c]">
-            Official Championship Finish • {difficultyName}
+        <div className="flex items-center gap-2.5">
+          <OlympulseLogo variant="emblem" className="h-8 w-8" />
+          <div>
+            <div className="text-[9px] font-black uppercase tracking-[0.22em] text-[#d4a72c]">
+              Official Championship Finish • {difficultyName}
+            </div>
+            {first && (
+              <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
+                <span className="text-sm font-black uppercase tracking-wide text-white sm:text-base">
+                  {first.identity.displayName} ({first.identity.team.code})
+                </span>
+                <span className="font-mono text-base font-black text-[#e5b842] tabular-nums sm:text-lg">
+                  {formatTime(first.finishTimeMs)}
+                </span>
+              </div>
+            )}
+            {playerEntry && playerEntry.rank !== 1 && (
+              <div className="mt-0.5 text-[11px] text-slate-300">
+                Your time:{' '}
+                <span className="font-mono font-bold text-white tabular-nums">
+                  {formatTime(playerEntry.finishTimeMs)}
+                </span>
+              </div>
+            )}
           </div>
-          {first && (
-            <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
-              <span className="text-sm font-black uppercase tracking-wide text-white sm:text-base">
-                {first.identity.displayName} ({first.identity.team.code})
-              </span>
-              <span className="font-mono text-base font-black text-[#e5b842] tabular-nums sm:text-lg">
-                {formatTime(first.finishTimeMs)}
-              </span>
-            </div>
-          )}
-          {playerEntry && playerEntry.rank !== 1 && (
-            <div className="mt-0.5 text-[11px] text-slate-300">
-              Your time:{' '}
-              <span className="font-mono font-bold text-white tabular-nums">
-                {formatTime(playerEntry.finishTimeMs)}
-              </span>
-            </div>
-          )}
         </div>
 
         <span
@@ -140,6 +152,13 @@ export const PodiumResultsCard = ({
         {result.standings.map((entry) => {
           const isPlayer = entry.identity.controller === 'human';
           const isWinner = entry.rank === 1;
+          const winnerMs = first?.finishTimeMs ?? null;
+          const deltaLabel =
+            isWinner
+              ? 'WIN'
+              : winnerMs !== null
+                ? `+${((entry.finishTimeMs - winnerMs) / 1000).toFixed(2)}s`
+                : null;
           return (
             <div
               key={entry.racerId}
@@ -170,9 +189,20 @@ export const PodiumResultsCard = ({
                 </span>
               </div>
 
-              <span className="font-mono font-black text-white tabular-nums">
-                {formatTime(entry.finishTimeMs)}
-              </span>
+              <div className="flex items-baseline gap-2 font-mono tabular-nums">
+                {deltaLabel && (
+                  <span
+                    className={`text-[10px] font-bold ${
+                      isWinner ? 'text-[#e5b842]' : 'text-slate-400'
+                    }`}
+                  >
+                    {deltaLabel}
+                  </span>
+                )}
+                <span className="font-black text-white">
+                  {formatTime(entry.finishTimeMs)}
+                </span>
+              </div>
             </div>
           );
         })}
@@ -201,6 +231,15 @@ export const PodiumResultsCard = ({
           </strong>
         </span>
       </div>
+
+      {saveState && (
+        <LeaderboardSaveBadge
+          sport="sprint-100m"
+          state={saveState}
+          onRetry={onRetrySave}
+          onOpenLeaderboard={onOpenLeaderboard}
+        />
+      )}
 
       {/* Primary Actions */}
       <div className="mt-3 grid grid-cols-2 gap-2.5">

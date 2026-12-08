@@ -577,14 +577,14 @@ export const stepAthleteAnimationState = (
     };
   }
 
-  // 3. False start stumble -> off-balance falling flail before resuming sprint
+  // 3. False start stumble -> off-balance forward trip and fall onto the track
   if (racer.pose === 'stumble') {
     state.activeClip = 'falling';
     return {
       clip: 'falling',
-      loopMode: 'repeat',
-      timeScale: 1.45,
-      crossFadeDurationSec: 0.1,
+      loopMode: 'once',
+      timeScale: 1.65,
+      crossFadeDurationSec: 0.08,
       paused: false,
       holdTimeSec: null,
       syncCyclePhase: false,

@@ -55,7 +55,7 @@ export const MobileOverlayHudBars = ({
           STM
         </span>
         <div
-          className={`relative overflow-hidden rounded-xs border border-white/20 bg-[#0b0f17]/75 backdrop-blur-[2px] ${barTrackSize}`}
+          className={`relative overflow-hidden rounded-xs border border-white/20 bg-[#0b0f17]/88 ${barTrackSize}`}
         >
           <div
             className={`absolute inset-0 origin-bottom transition-transform duration-75 will-change-transform ${staminaFillClass}`}
@@ -83,7 +83,7 @@ export const MobileOverlayHudBars = ({
             BST
           </span>
           <div
-            className={`relative overflow-hidden rounded-xs border border-white/20 bg-[#0b0f17]/75 backdrop-blur-[2px] ${barTrackSize}`}
+            className={`relative overflow-hidden rounded-xs border border-white/20 bg-[#0b0f17]/88 ${barTrackSize}`}
           >
             <div
               className={`absolute inset-0 origin-bottom transition-transform duration-75 will-change-transform ${
@@ -104,7 +104,7 @@ export const MobileOverlayHudBars = ({
             PCE
           </span>
           <div
-            className={`relative overflow-hidden rounded-xs border border-white/20 bg-[#0b0f17]/75 backdrop-blur-[2px] ${barTrackSize}`}
+            className={`relative overflow-hidden rounded-xs border border-white/20 bg-[#0b0f17]/88 ${barTrackSize}`}
           >
             <div
               className={`absolute inset-0 origin-bottom transition-transform duration-75 will-change-transform ${

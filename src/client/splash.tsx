@@ -3,114 +3,80 @@ import './index.css';
 import { context, requestExpandedMode } from '@devvit/web/client';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { OLYMPULSE_MASTER_LOGO_URL } from './components/OlympulseLogo';
 
-const LANE_PREVIEW: readonly {
-  lane: string;
-  code: string;
-  bib: string;
-  dotColor: string;
-  isPlayer: boolean;
-}[] = [
-  { lane: 'L1', code: 'VOLT', bib: '01', dotColor: '#06b6d4', isPlayer: false },
-  { lane: 'L2', code: 'NOVA', bib: '02', dotColor: '#f97316', isPlayer: true },
-  { lane: 'L3', code: 'TERRA', bib: '03', dotColor: '#10b981', isPlayer: false },
-  { lane: 'L4', code: 'AETHER', bib: '04', dotColor: '#a855f7', isPlayer: false },
-];
+const SPLASH_ARENA_IMAGE_URL = '/branding/olympulse-splash-arena.png';
+
+const getSafeAthleteName = (): string | null => {
+  try {
+    return context?.username ? `u/${context.username}` : null;
+  } catch {
+    return null;
+  }
+};
 
 export const Splash = () => {
-  const playerTag = context.username ? `u/${context.username}` : 'LANE 02';
+  const athleteName = getSafeAthleteName();
 
   return (
-    <div className="relative flex min-h-screen w-full flex-col items-center justify-center overflow-hidden bg-[#080b10] px-4 py-5 text-[#f5f7fa] select-none">
-      {/* Crisp broadcast hairline top strip */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#d4a72c] via-orange-500 to-[#d4a72c]" />
+    <main className="relative h-[100dvh] w-full overflow-hidden bg-[#06090f] text-white select-none">
+      {/* Official OLYMPULSE 4-Arena Background (untouched asset) */}
+      <img
+        src={SPLASH_ARENA_IMAGE_URL}
+        alt="OLYMPULSE Four-Arena Championship Complex"
+        decoding="async"
+        draggable={false}
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[50%_44%] select-none"
+      />
 
-      <div className="relative w-full max-w-md border border-white/15 bg-[#10151e] p-5 shadow-2xl">
-        {/* Broadcast header bar */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center bg-orange-500 text-sm font-black tracking-tight text-slate-950">
-              OP
-            </div>
-            <div>
-              <p className="text-[10px] font-extrabold uppercase tracking-[0.22em] text-[#d4a72c]">
-                Track &amp; Field Final
-              </p>
-              <h1 className="text-xl font-black uppercase tracking-tight text-white">
-                OLYMPULSE
-              </h1>
-            </div>
+      {/* Edge-only vignette preserving clear view of all 4 surrounding venues */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(6,9,15,0.12)_24%,rgba(6,9,15,0.52)_72%,rgba(4,6,11,0.82)_100%)]"
+      />
+
+      {/* Central Circular Arena Plaza Branding + CTA */}
+      <div className="relative z-10 flex h-full w-full items-center justify-center p-3 sm:p-6">
+        <div className="flex w-[min(88vw,20.5rem)] -translate-y-[2%] flex-col items-center rounded-full border border-[#d4a72c]/25 bg-[radial-gradient(circle_at_center,rgba(7,11,19,0.92)_0%,rgba(7,11,19,0.84)_62%,rgba(7,11,19,0.52)_100%)] px-5 py-6 text-center shadow-[0_0_55px_rgba(0,0,0,0.85)] backdrop-blur-[2px] sm:w-[min(70vw,24rem)] sm:-translate-y-[3%] sm:px-7 sm:py-8">
+          <div className="w-[min(74vw,15.5rem)] overflow-hidden rounded-xl border border-[#d4a72c]/35 bg-[#04070d] p-1 shadow-[0_6px_26px_rgba(0,0,0,0.85)] sm:w-[17.5rem]">
+            <img
+              src={OLYMPULSE_MASTER_LOGO_URL}
+              alt="OLYMPULSE"
+              decoding="async"
+              draggable={false}
+              className="aspect-[1536/1024] w-full object-contain select-none"
+            />
           </div>
 
-          <span className="border border-orange-400/50 bg-[#171e2b] px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-orange-300">
-            100m Sprint
-          </span>
-        </div>
-
-        {/* Event centerpiece */}
-        <div className="mt-4 border border-white/10 bg-[#0b0f17] px-3.5 py-3">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="font-black uppercase tracking-wider text-slate-200">
-              100m Championship Heat
-            </span>
-            <span className="font-mono font-bold text-[#e5b842] tabular-nums">
-              {playerTag}
-            </span>
-          </div>
-
-          <p className="mt-1 text-xs leading-relaxed text-slate-400">
-            Choose your sprinter, nail the block reaction, manage stamina down
-            the straight, and time your 75m final burst.
+          <p className="mt-3 text-[11px] font-black uppercase tracking-[0.22em] text-[#f5d57a] drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] sm:mt-3.5 sm:text-xs sm:tracking-[0.26em]">
+            FOUR SPORTS. ONE CHAMPION.
           </p>
 
-          {/* 4-Club lane strip */}
-          <div className="mt-3 grid grid-cols-4 gap-1.5">
-            {LANE_PREVIEW.map((entry) => (
-              <div
-                key={entry.lane}
-                className={`border px-1.5 py-1.5 text-center ${
-                  entry.isPlayer
-                    ? 'border-orange-400/70 bg-[#1b1920]'
-                    : 'border-white/10 bg-[#10151e]'
-                }`}
-              >
-                <div className="flex items-center justify-center gap-1">
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: entry.dotColor }}
-                  />
-                  <span className="text-[10px] font-extrabold text-white">
-                    {entry.code}
-                  </span>
-                </div>
-                <div className="mt-0.5 font-mono text-[9px] font-semibold text-slate-400 tabular-nums">
-                  {entry.lane} • #{entry.bib}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Primary Launch CTA */}
-        <div className="mt-4 flex flex-col items-center gap-2">
           <button
             type="button"
-            className="w-full cursor-pointer bg-orange-500 px-5 py-3 text-sm font-black uppercase tracking-[0.16em] text-slate-950 transition hover:bg-orange-400 active:scale-[0.99]"
+            data-control="tap-to-start"
             onClick={(e) => requestExpandedMode(e.nativeEvent, 'game')}
+            className="animate-cta-pulse mt-3.5 inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-full border border-[#fde68a]/80 bg-gradient-to-r from-[#f59e0b] via-[#fbbf24] to-[#f97316] px-7 py-2.5 text-sm font-black uppercase tracking-[0.18em] text-[#090d16] transition duration-150 hover:brightness-110 active:scale-[0.97] sm:mt-4 sm:px-8 sm:py-3 sm:text-[15px]"
           >
-            Tap to Start
+            TAP TO START
           </button>
-          <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500">
-            4-Lane Heat • 3D &amp; 2D Stadium
-          </span>
+
+          {athleteName && (
+            <p className="mt-2.5 truncate text-[10px] font-bold uppercase tracking-[0.16em] text-slate-300/90">
+              {athleteName}
+            </p>
+          )}
         </div>
       </div>
-    </div>
+    </main>
   );
 };
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <Splash />
-  </StrictMode>
-);
+const rootEl = document.getElementById('root');
+if (rootEl) {
+  createRoot(rootEl).render(
+    <StrictMode>
+      <Splash />
+    </StrictMode>
+  );
+}

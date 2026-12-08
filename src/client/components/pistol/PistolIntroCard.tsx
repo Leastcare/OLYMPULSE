@@ -8,6 +8,8 @@ import type { PistolSensitivityLevel } from '../../hooks/usePistolEngine';
 import { PISTOL_DIFFICULTIES, PISTOL_SHOOTERS } from '../../pistol/pistolAI';
 import type { PistolDifficulty, PistolShooterId } from '../../pistol/pistolAI';
 import { SHOOTER_UNIFORMS } from '../../pistol/shooterUniforms';
+import { OlympulseLogo } from '../OlympulseLogo';
+import { UnifiedSoundControl } from '../SoundControlModal';
 
 type PistolIntroCardProps = {
   sensitivityLevel: PistolSensitivityLevel;
@@ -17,6 +19,7 @@ type PistolIntroCardProps = {
   shooterId: PistolShooterId;
   onShooterChange: (shooterId: PistolShooterId) => void;
   onStart: () => void;
+  onOpenLeaderboard?: (() => void) | undefined;
   onReturnToHub: () => void;
 };
 
@@ -38,18 +41,24 @@ export const PistolIntroCard = ({
   shooterId,
   onShooterChange,
   onStart,
+  onOpenLeaderboard,
   onReturnToHub,
 }: PistolIntroCardProps) => (
   // Docked right (landscape) / bottom (portrait) so the selected athlete stays visible.
   <div className="pointer-events-none absolute inset-0 z-30 flex items-end justify-center p-2 [@media(orientation:landscape)]:items-center [@media(orientation:landscape)]:justify-end sm:p-4">
     <div className="animate-broadcast-in pointer-events-auto max-h-full w-full max-w-sm overflow-y-auto border border-white/15 bg-[#10151e]/92 p-4 [@media(orientation:landscape)]:w-[min(400px,48vw)]">
       <div className="mb-3 h-1 w-full bg-gradient-to-r from-[#d4a72c] via-orange-500 to-[#d4a72c]" />
-      <p className="text-[10px] font-black uppercase tracking-[0.22em] text-orange-400">
-        Shooting • Event 03
-      </p>
-      <h2 className="mt-1 text-2xl font-black uppercase tracking-tight text-white">
-        25m Rapid-Fire Pistol
-      </h2>
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <p className="text-[10px] font-black uppercase tracking-[0.22em] text-orange-400">
+            Shooting • Event 03
+          </p>
+          <h2 className="mt-0.5 text-2xl font-black uppercase tracking-tight text-white">
+            25m Rapid-Fire Pistol
+          </h2>
+        </div>
+        <OlympulseLogo variant="emblem" className="h-10 w-10" />
+      </div>
       <p className="mt-2 text-xs leading-relaxed text-slate-400">
         Six rounds of five targets, one shot each, right to left. The clock
         shrinks as the rounds go on, so settle your aim and fire before each
@@ -159,13 +168,29 @@ export const PistolIntroCard = ({
       >
         Start Competition
       </button>
-      <button
-        type="button"
-        onClick={onReturnToHub}
-        className="mt-2 w-full cursor-pointer border border-white/20 px-4 py-2 text-xs font-bold uppercase tracking-wider text-slate-300 hover:border-orange-400"
-      >
-        ← Event Selection
-      </button>
+      <div className="mt-2 flex gap-2">
+        <button
+          type="button"
+          onClick={onReturnToHub}
+          className="flex-1 cursor-pointer border border-white/20 px-4 py-2 text-xs font-bold uppercase tracking-wider text-slate-300 hover:border-orange-400"
+        >
+          ← Event Selection
+        </button>
+        {onOpenLeaderboard && (
+          <button
+            type="button"
+            data-control="pistol-leaderboard"
+            onClick={onOpenLeaderboard}
+            className="cursor-pointer border border-[#d4a72c]/60 bg-[#151c28] px-3.5 py-2 text-xs font-black uppercase tracking-wider text-[#e5b842] hover:border-[#d4a72c]"
+          >
+            Records
+          </button>
+        )}
+        <UnifiedSoundControl
+          title="25m Pistol • Sound Controls"
+          className="rounded-none px-3 py-2"
+        />
+      </div>
     </div>
   </div>
 );

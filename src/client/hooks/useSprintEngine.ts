@@ -15,6 +15,11 @@ import {
 import { applyCpuDecisions, createCpuRacersAndPlans } from '../engine/cpuDriver';
 import type { CpuRacerPlan } from '../engine/cpuDriver';
 import {
+  loadSharedAudioVolumes,
+  subscribeSharedAudioVolumes,
+  toggleSharedAudioMute,
+} from '../services/audioPreferences';
+import {
   applyRaceInputEvent,
   createInitialRacerState,
   createInitialSessionState,
@@ -32,37 +37,9 @@ import type {
   RaceSessionState,
   SprintHudSnapshot,
 } from '../types/sprint';
+import { SprintAudioEngine } from '../engine/sprintAudio';
 
 const HUD_SYNC_INTERVAL_MS = 33;
-
-const playArcadeTone = (
-  freq: number,
-  durationSec: number,
-  type: OscillatorType = 'triangle',
-  gainLevel = 0.08
-): void => {
-  try {
-    if (typeof window === 'undefined' || !('AudioContext' in window)) {
-      return;
-    }
-    const ctx = new window.AudioContext();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, ctx.currentTime);
-    gain.gain.setValueAtTime(gainLevel, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + durationSec);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + durationSec);
-    osc.onended = () => {
-      void ctx.close();
-    };
-  } catch {
-    // Audio is optional feedback; ignore if blocked by browser policy
-  }
-};
 
 const createRuntimeSeed = (): number =>
   (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
@@ -139,12 +116,39 @@ export const useSprintEngine = (): SprintEngineBindings => {
   );
   const spaceHeldRef = useRef(false);
   const sprintPointersRef = useRef<Set<number>>(new Set());
-  const soundEnabledRef = useRef(true);
+  const soundEnabledRef = useRef(!loadSharedAudioVolumes().muted);
+  const audioRef = useRef<SprintAudioEngine | null>(null);
+
+  const getAudio = useCallback((): SprintAudioEngine => {
+    if (!audioRef.current) {
+      audioRef.current = new SprintAudioEngine();
+      audioRef.current.setMuted(!soundEnabledRef.current);
+    }
+    return audioRef.current;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      audioRef.current?.dispose();
+      audioRef.current = null;
+    };
+  }, []);
 
   const laneRunnerRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const burstNeedleRef = useRef<HTMLDivElement | null>(null);
 
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(
+    () => !loadSharedAudioVolumes().muted
+  );
+
+  useEffect(() => {
+    return subscribeSharedAudioVolumes((next) => {
+      const enabled = !next.muted;
+      soundEnabledRef.current = enabled;
+      setSoundEnabled(enabled);
+      audioRef.current?.setMuted(next.muted);
+    });
+  }, []);
   const [hud, setHud] = useState<SprintHudSnapshot>(() =>
     toHudSnapshot(
       createFourLaneSetup(DEFAULT_DIFFICULTY_ID, DEFAULT_SELECTED_ATHLETE_ID, 1, false).session
@@ -159,12 +163,17 @@ export const useSprintEngine = (): SprintEngineBindings => {
   );
 
   const toggleSound = useCallback(() => {
-    setSoundEnabled((prev) => {
-      const next = !prev;
-      soundEnabledRef.current = next;
-      return next;
-    });
-  }, []);
+    const nextVolumes = toggleSharedAudioMute();
+    const enabled = !nextVolumes.muted;
+    soundEnabledRef.current = enabled;
+    setSoundEnabled(enabled);
+    if (enabled) {
+      getAudio().unlock();
+      getAudio().setMuted(false);
+    } else {
+      audioRef.current?.setMuted(true);
+    }
+  }, [getAudio]);
 
   const syncDomDirect = useCallback((session: RaceSessionState) => {
     const primary = getPrimaryRacer(session);
@@ -204,9 +213,10 @@ export const useSprintEngine = (): SprintEngineBindings => {
       );
       sessionRef.current = setup.session;
       cpuPlansRef.current = setup.cpuPlans;
+      if (soundEnabledRef.current) getAudio().playUiCue(520);
       syncHud();
     },
-    [selectedDifficultyId, syncHud]
+    [getAudio, selectedDifficultyId, syncHud]
   );
 
   const selectDifficulty = useCallback(
@@ -221,9 +231,10 @@ export const useSprintEngine = (): SprintEngineBindings => {
       const setup = createFourLaneSetup(id, selectedAthleteId, 1, false);
       sessionRef.current = setup.session;
       cpuPlansRef.current = setup.cpuPlans;
+      if (soundEnabledRef.current) getAudio().playUiCue(500);
       syncHud();
     },
-    [selectedAthleteId, syncHud]
+    [getAudio, selectedAthleteId, syncHud]
   );
 
   const syncSprintEffortEvent = useCallback(() => {
@@ -265,16 +276,19 @@ export const useSprintEngine = (): SprintEngineBindings => {
     );
     sessionRef.current = setup.session;
     cpuPlansRef.current = setup.cpuPlans;
+    getAudio().resetSpeechState();
 
     if (soundEnabledRef.current) {
-      playArcadeTone(440, 0.09);
+      getAudio().playUiCue(460);
     }
     syncHud();
-  }, [selectedAthleteId, selectedDifficultyId, syncHud]);
+  }, [getAudio, selectedAthleteId, selectedDifficultyId, syncHud]);
 
   const resetRace = useCallback(() => {
     spaceHeldRef.current = false;
     sprintPointersRef.current.clear();
+    audioRef.current?.silenceContinuous();
+    audioRef.current?.resetSpeechState();
     const setup = createFourLaneSetup(
       selectedDifficultyId,
       selectedAthleteId,
@@ -303,32 +317,22 @@ export const useSprintEngine = (): SprintEngineBindings => {
     const nextPrimary = getPrimaryRacer(next);
 
     if (soundEnabledRef.current) {
+      const audio = getAudio();
       if (nextPrimary.startGrade === 'early' && prev.status === 'countdown') {
-        playArcadeTone(160, 0.25, 'sawtooth', 0.1);
+        audio.cancelSpeech();
+        audio.playFalseStartRecall();
       } else if (nextPrimary.burstUsed && !prevPrimary.burstUsed) {
-        const freq =
-          nextPrimary.burstGrade === 'perfect'
-            ? 880
-            : nextPrimary.burstGrade === 'good'
-              ? 660
-              : 340;
-        playArcadeTone(freq, 0.22, 'triangle', 0.11);
+        audio.playBurstCue(nextPrimary.burstGrade);
       } else if (
         !nextPrimary.startReactionPending &&
         prevPrimary.startReactionPending
       ) {
-        const freq =
-          nextPrimary.startGrade === 'perfect'
-            ? 740
-            : nextPrimary.startGrade === 'good'
-              ? 560
-              : 300;
-        playArcadeTone(freq, 0.15, 'triangle', 0.09);
+        audio.playReactionFeedback(nextPrimary.startGrade);
       }
     }
 
     syncHud();
-  }, [syncHud]);
+  }, [getAudio, syncHud]);
 
   // 60fps simulation loop
   const activeStatus = hud.status;
@@ -354,20 +358,36 @@ export const useSprintEngine = (): SprintEngineBindings => {
       sessionRef.current = next;
       syncDomDirect(next);
 
-      if (soundEnabledRef.current) {
+      if (soundEnabledRef.current && audioRef.current) {
+        const audio = audioRef.current;
         if (
           prev.status === 'countdown' &&
           next.status === 'countdown' &&
           next.countdownStep !== prev.countdownStep
         ) {
-          playArcadeTone(520, 0.08);
+          audio.playCountdownStep(next.countdownStep === 'set');
+          audio.playCountdownVoice(next.raceId, next.countdownStep);
         } else if (prev.status === 'countdown' && next.status === 'running') {
-          playArcadeTone(980, 0.22, 'square', 0.09);
-        } else if (
-          (!prevPrimary.finished && nextPrimary.finished) ||
-          (prev.status === 'running' && next.status === 'finished')
-        ) {
-          playArcadeTone(784, 0.25, 'triangle', 0.1);
+          audio.playStartingPistol();
+          audio.playGoVoice(next.raceId);
+        } else if (!prevPrimary.finished && nextPrimary.finished) {
+          const rankNow = next.racers.filter(
+            (r) => r.finished && (r.finishTimeMs ?? 0) <= (nextPrimary.finishTimeMs ?? 0)
+          ).length;
+          audio.playFinishReaction(Math.max(1, rankNow));
+        }
+
+        if (next.status === 'finished') {
+          audio.silenceContinuous();
+        } else {
+          audio.updateAmbience({
+            active: next.status === 'countdown' || next.status === 'running',
+            phase: nextPrimary.phase,
+            velocityMps: nextPrimary.velocity,
+            stumbling: nextPrimary.falseStartPenaltyRemainingMs > 0,
+            playerFinished: nextPrimary.finished,
+            dtSec: Math.min(0.05, Math.max(0, dtMs / 1000)),
+          });
         }
       }
 

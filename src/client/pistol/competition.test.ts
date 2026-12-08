@@ -567,4 +567,26 @@ void describe('HUD snapshot and determinism', () => {
     };
     assert.deepEqual(run(), run());
   });
+
+  void it('centres default aim on start, new round, and restart and fires immediately without moving joystick', () => {
+    const centred = { x: 0, y: 0, targetX: 0, targetY: 0 };
+    const initial = createInitialCompetition();
+    assert.deepEqual(initial.round.aim, centred);
+
+    let live = startLive();
+    assert.deepEqual(live.round.aim, centred);
+    const firstShot = fireCompetition(live);
+    assert.equal(firstShot.round.shots.length, 1);
+
+    // Move aim off-centre, complete round 1, and advance to round 2: aim re-centres.
+    live = setCompetitionAimTarget(playLiveRound(firstShot), { x: -0.6, y: 0.4 }, true);
+    assert.notDeepEqual(live.round.aim, centred);
+    const round2 = advanceToNextRound(live);
+    assert.deepEqual(round2.round.aim, centred);
+
+    // Restarting from off-centre aim also re-centres Round 1.
+    const movedRound2 = setCompetitionAimTarget(round2, { x: 0.5, y: -0.35 }, true);
+    const restarted = restartCompetition(movedRound2);
+    assert.deepEqual(restarted.round.aim, centred);
+  });
 });

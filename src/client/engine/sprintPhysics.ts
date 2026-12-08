@@ -67,6 +67,11 @@ export const MAX_SPRINT_SPEED_LOW_STAMINA = 2.35;
 export const EXHAUSTED_SPRINT_SPEED = 1.92;
 export const RECOVERY_COAST_SPEED = 1.5;
 
+// Tap-cadence fatigue threshold (prevents rapid-tapping stamina/accel exploits)
+export const TAP_CADENCE_THRESHOLD_MS = 620;
+export const TAP_FATIGUE_RECOVER_COAST_PER_SEC = 0.42;
+export const TAP_FATIGUE_RECOVER_STEADY_PER_SEC = 0.16;
+
 // Phase 3: Final burst timing gauge defaults
 export const BURST_GAUGE_CYCLE_MS = DEFAULT_CFG.burstTiming.gaugeCycleMs;
 export const BURST_TARGET_CENTER = DEFAULT_CFG.burstTiming.targetCenter;
@@ -172,6 +177,8 @@ export const createInitialRacerState = (
   startBonusRemainingMs: 0,
   stamina: STAMINA_MAX,
   isExhausted: false,
+  lastSprintHoldAtMs: null,
+  tapFatigue: 0,
   burstCharge: 0,
   burstChargeConsumed: 0,
   burstUsed: false,
@@ -447,8 +454,44 @@ export const applyRaceInputEvent = (
       return session;
     }
 
+    let nextTapFatigue = currentRacer.tapFatigue ?? 0;
+    let nextLastHoldMs = currentRacer.lastSprintHoldAtMs ?? null;
+    let nextStamina = currentRacer.stamina;
+
+    if (
+      nextHeld &&
+      session.status === 'running' &&
+      !currentRacer.startReactionPending
+    ) {
+      if (nextLastHoldMs !== null) {
+        const deltaMs = event.atMs - nextLastHoldMs;
+        if (deltaMs >= 0 && deltaMs < TAP_CADENCE_THRESHOLD_MS) {
+          const excessRatio = clamp(
+            (TAP_CADENCE_THRESHOLD_MS - deltaMs) / TAP_CADENCE_THRESHOLD_MS,
+            0.15,
+            1
+          );
+          nextTapFatigue = clamp(
+            nextTapFatigue + 0.14 + 0.3 * excessRatio,
+            0,
+            1
+          );
+          nextStamina = clamp(nextStamina - 2.0 * excessRatio, 0, STAMINA_MAX);
+        }
+      }
+      nextLastHoldMs = event.atMs;
+    }
+
     const updatedRacers = session.racers.map((racer, idx) =>
-      idx === targetIndex ? { ...racer, isSprinting: nextHeld } : racer
+      idx === targetIndex
+        ? {
+            ...racer,
+            isSprinting: nextHeld,
+            stamina: nextStamina,
+            lastSprintHoldAtMs: nextLastHoldMs,
+            tapFatigue: nextTapFatigue,
+          }
+        : racer
     );
     return {
       ...session,
@@ -607,11 +650,17 @@ export const stepRacerState = (
 
   // Stamina drain & recovery (0 drain during active burst)
   const mods = resolveAthleteModifiers(next.identity);
+  const rawTapFatigue = clamp(next.tapFatigue ?? 0, 0, 1);
   let stamina = next.stamina;
   if (!burstActive) {
     if (next.isSprinting) {
+      const fatigueDrainScale = 1 + 0.9 * rawTapFatigue;
       stamina = clamp(
-        stamina - difficulty.stamina.drainPerSec * mods.staminaDrainScale * dtSec,
+        stamina -
+          difficulty.stamina.drainPerSec *
+            mods.staminaDrainScale *
+            fatigueDrainScale *
+            dtSec,
         0,
         STAMINA_MAX
       );
@@ -623,6 +672,11 @@ export const stepRacerState = (
       );
     }
   }
+
+  const tapFatigueDecay = next.isSprinting
+    ? TAP_FATIGUE_RECOVER_STEADY_PER_SEC
+    : TAP_FATIGUE_RECOVER_COAST_PER_SEC;
+  const tapFatigue = clamp(rawTapFatigue - tapFatigueDecay * dtSec, 0, 1);
 
   let isExhausted = next.isExhausted;
   if (stamina <= 0) {
@@ -665,14 +719,16 @@ export const stepRacerState = (
     rate = isPerfectBurst ? 7.8 : 5.5;
   } else if (next.isSprinting) {
     const driveSpec = getDriveSprintTargetAndRate(stamina, isExhausted);
+    const fatigueSpeedScale = 1 - 0.26 * rawTapFatigue;
+    const fatigueAccelScale = 1 - 0.6 * rawTapFatigue;
     const startBonus =
       next.startBonusRemainingMs > 0
         ? (next.startGrade === 'perfect' ? 0.45 : 0.2) * mods.startLaunchScale
         : 0;
     targetSpeed =
-      (driveSpec.target * mods.topSpeedScale + startBonus) *
+      (driveSpec.target * mods.topSpeedScale * fatigueSpeedScale + startBonus) *
       next.paceMultiplier;
-    rate = driveSpec.rate * mods.accelScale;
+    rate = driveSpec.rate * mods.accelScale * fatigueAccelScale;
   } else {
     targetSpeed = RECOVERY_COAST_SPEED * next.paceMultiplier;
   }
@@ -702,6 +758,7 @@ export const stepRacerState = (
       startBonusRemainingMs: nextStartBonusMs,
       stamina,
       isExhausted,
+      tapFatigue,
       burstCharge,
       burstRemainingMs: nextBurstRemainingMs,
       activeBurstPower: nextBurstPower,
@@ -718,6 +775,7 @@ export const stepRacerState = (
     startBonusRemainingMs: nextStartBonusMs,
     stamina,
     isExhausted,
+    tapFatigue,
     burstCharge,
     burstRemainingMs: nextBurstRemainingMs,
     activeBurstPower: nextBurstPower,

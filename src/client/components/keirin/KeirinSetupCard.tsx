@@ -1,5 +1,7 @@
 import { getKeirinDifficultyList, KEIRIN_ROSTER } from '../../keirin/config';
 import type { DifficultyId } from '../../../shared/olympulse';
+import { OlympulseLogo } from '../OlympulseLogo';
+import { UnifiedSoundControl } from '../SoundControlModal';
 
 type KeirinSetupCardProps = {
   selectedRiderId: string;
@@ -7,6 +9,7 @@ type KeirinSetupCardProps = {
   onSelectRider: (id: string) => void;
   onSelectDifficulty: (id: DifficultyId) => void;
   onStartRace: () => void;
+  onOpenLeaderboard?: (() => void) | undefined;
   onReturnToHub: () => void;
 };
 
@@ -16,6 +19,7 @@ export const KeirinSetupCard = ({
   onSelectRider,
   onSelectDifficulty,
   onStartRace,
+  onOpenLeaderboard,
   onReturnToHub,
 }: KeirinSetupCardProps) => {
   const difficulties = getKeirinDifficultyList();
@@ -25,22 +29,41 @@ export const KeirinSetupCard = ({
   return (
     <section className="animate-broadcast-in border border-white/12 bg-[#10151e]/95 p-3.5 shadow-2xl sm:rounded-md sm:p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-        <div>
-          <p className="text-[9px] font-black uppercase tracking-[0.22em] text-[#d4a72c]">
-            Event 2 • 750m Velodrome Final (3 Laps)
-          </p>
-          <h2 className="text-sm font-black uppercase tracking-wide text-white sm:text-base">
-            Keirin • 6-Rider Derny Competition
-          </h2>
+        <div className="flex items-center gap-2.5">
+          <OlympulseLogo variant="emblem" className="h-8 w-8" />
+          <div>
+            <p className="text-[9px] font-black uppercase tracking-[0.22em] text-[#d4a72c]">
+              Event 2 • 750m Velodrome Final (3 Laps)
+            </p>
+            <h2 className="text-sm font-black uppercase tracking-wide text-white sm:text-base">
+              Keirin • 6-Rider Derny Competition
+            </h2>
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onReturnToHub}
-          className="cursor-pointer border border-white/20 bg-[#151c28] px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-200 transition hover:border-white/40 hover:text-white"
-        >
-          ← Game Selection
-        </button>
+        <div className="flex items-center gap-1.5">
+          <UnifiedSoundControl
+            title="Keirin • Sound Controls"
+            className="px-2.5 py-1.5"
+          />
+          {onOpenLeaderboard && (
+            <button
+              type="button"
+              data-control="keirin-leaderboard"
+              onClick={onOpenLeaderboard}
+              className="cursor-pointer border border-[#d4a72c]/50 bg-[#151c28] px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-[#e5b842] transition hover:border-[#d4a72c]"
+            >
+              Records
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onReturnToHub}
+            className="cursor-pointer border border-white/20 bg-[#151c28] px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-200 transition hover:border-white/40 hover:text-white"
+          >
+            ← Game Selection
+          </button>
+        </div>
       </div>
 
       {/* Controls & Pacer Summary */}
@@ -67,10 +90,10 @@ export const KeirinSetupCard = ({
       </div>
 
       {/* 6 Selectable Track Cyclists */}
-      <div className="mb-1.5 flex items-center justify-between text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">
-        <span>Select Rider (Remaining 5 Compete as AI)</span>
+      <div className="mb-1.5 flex items-center justify-between gap-2 text-[10px] font-black uppercase tracking-[0.14em] text-slate-400 sm:tracking-[0.18em]">
+        <span className="min-w-0 truncate">Select Rider (5 AI Rivals)</span>
         {activeRider && (
-          <span className="font-mono text-[#e5b842]">
+          <span className="shrink-0 whitespace-nowrap font-mono text-[#e5b842]">
             Slot {activeRider.startSlot} • #{activeRider.bibNumber}
           </span>
         )}

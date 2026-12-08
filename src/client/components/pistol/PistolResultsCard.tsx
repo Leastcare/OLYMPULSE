@@ -1,13 +1,19 @@
 import { PISTOL_DIFFICULTIES } from '../../pistol/pistolAI';
 import type { PistolCompetitionResult } from '../../pistol/types';
+import type { LeaderboardSaveState } from '../../hooks/useLeaderboardSubmit';
+import { LeaderboardSaveBadge } from '../LeaderboardSaveBadge';
 import { PistolPodium } from './PistolPodium';
 import { PistolStandings } from './PistolStandings';
+import { OlympulseLogo } from '../OlympulseLogo';
 
 const ordinal = (n: number): string =>
   `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th'}`;
 
 type PistolResultsCardProps = {
   result: PistolCompetitionResult;
+  saveState?: LeaderboardSaveState | undefined;
+  onRetrySave?: (() => void) | undefined;
+  onOpenLeaderboard?: (() => void) | undefined;
   onPlayAgain: () => void;
   onReturnToHub: () => void;
 };
@@ -15,6 +21,9 @@ type PistolResultsCardProps = {
 /** Final competition results. Only mounted after Round 6 has been completed. */
 export const PistolResultsCard = ({
   result,
+  saveState,
+  onRetrySave,
+  onOpenLeaderboard,
   onPlayAgain,
   onReturnToHub,
 }: PistolResultsCardProps) => (
@@ -23,13 +32,18 @@ export const PistolResultsCard = ({
   <div className="pointer-events-none absolute inset-0 z-30 flex items-end justify-center p-2 [@media(orientation:landscape)]:items-center [@media(orientation:landscape)]:justify-end sm:p-4">
     <div className="animate-broadcast-in pointer-events-auto max-h-full w-full max-w-sm overflow-y-auto border border-white/15 bg-[#10151e]/90 p-4 backdrop-blur-sm [@media(orientation:landscape)]:w-[min(380px,46vw)]">
       <div className="mb-3 h-1 w-full bg-gradient-to-r from-[#d4a72c] via-orange-500 to-[#d4a72c]" />
-      <p className="text-[10px] font-black uppercase tracking-[0.22em] text-orange-400">
-        Competition complete
-      </p>
-      <p className="mt-1 text-xs font-bold uppercase tracking-wider text-slate-400">
-        25m Rapid-Fire Pistol • {result.rounds.length} rounds •{' '}
-        {PISTOL_DIFFICULTIES[result.difficulty].label} field
-      </p>
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <p className="text-[10px] font-black uppercase tracking-[0.22em] text-orange-400">
+            Competition complete
+          </p>
+          <p className="mt-1 text-xs font-bold uppercase tracking-wider text-slate-400">
+            25m Rapid-Fire Pistol • {result.rounds.length} rounds •{' '}
+            {PISTOL_DIFFICULTIES[result.difficulty].label} field
+          </p>
+        </div>
+        <OlympulseLogo variant="emblem" className="h-9 w-9" />
+      </div>
       <p
         className={`mt-2 text-2xl font-black uppercase tracking-wide ${
           result.playerRank === 1 ? 'text-[#d4a72c]' : 'text-white'
@@ -53,6 +67,16 @@ export const PistolResultsCard = ({
         <div className="text-right text-[11px] font-bold uppercase tracking-wider text-slate-300">
           <p>
             Shots {result.shotsFired}/{result.shotOpportunities}
+          </p>
+          <p className="text-[#f5c518]">
+            Accuracy{' '}
+            {result.shotsFired > 0
+              ? Math.round(
+                  ((result.innerHits + result.outerHits) / result.shotsFired) *
+                    100
+                )
+              : 0}
+            %
           </p>
         </div>
       </div>
@@ -86,6 +110,15 @@ export const PistolResultsCard = ({
         (7–10), hits in the white rings (1–6), misses (0), no shot (time, 0).
         Arcade-sized target, not official ISSF dimensions.
       </p>
+
+      {saveState && (
+        <LeaderboardSaveBadge
+          sport="pistol-25m"
+          state={saveState}
+          onRetry={onRetrySave}
+          onOpenLeaderboard={onOpenLeaderboard}
+        />
+      )}
 
       <button
         type="button"

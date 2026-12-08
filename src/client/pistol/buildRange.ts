@@ -161,6 +161,19 @@ export const buildPistolRange = (): PistolRangeResources => {
   );
   backstop.position.set(0, 1.45, PISTOL_BACKSTOP_Z - 0.15);
 
+  // Target-bay overhead light gantry & LED accent bar (well above target sightline).
+  const gantry = addMesh(
+    new THREE.BoxGeometry(8.2, 0.24, 0.7),
+    standard(0x171d28, 0.55)
+  );
+  gantry.position.set(0, 3.15, PISTOL_RANGE.targetPlaneZ + 0.1);
+  const gantryLed = addMesh(
+    new THREE.PlaneGeometry(7.8, 0.18),
+    new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+  );
+  gantryLed.rotation.x = Math.PI / 2;
+  gantryLed.position.set(0, 3.02, PISTOL_RANGE.targetPlaneZ + 0.1);
+
   // (The old OLYMPULSE banner was replaced by the arena videoboard.)
 
   // Target-line spotlight (the hall lighting lives in buildArena).
@@ -265,6 +278,13 @@ export const buildPistolRange = (): PistolRangeResources => {
     pole.scale.y = poleHeight;
     pole.position.set(0, -PISTOL_RANGE.targetCenterY + poleHeight / 2, -0.05);
     group.add(pole);
+
+    const plinth = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.42, 0.08, 0.36)),
+      poleMaterial
+    );
+    plinth.position.set(0, -PISTOL_RANGE.targetCenterY + 0.04, -0.05);
+    group.add(plinth);
 
     targets.push({
       group,

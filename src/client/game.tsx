@@ -3,6 +3,14 @@ import './index.css';
 import { lazy, StrictMode, Suspense, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { EventId } from '../shared/olympulse';
+import type {
+  LeaderboardDifficulty,
+  LeaderboardSportId,
+} from '../shared/leaderboard';
+import { getDailyChallengeSpec } from '../shared/leaderboard';
+import { ChampionshipLeaderboardPanel } from './components/ChampionshipLeaderboardPanel';
+import { EventLoadingOverlay } from './components/EventLoadingOverlay';
+import { OlympulseLogo } from './components/OlympulseLogo';
 
 const LazySprintRaceView = lazy(() =>
   import('./components/SprintRaceView').then((mod) => ({
@@ -28,11 +36,43 @@ const LazyBoxingSceneView = lazy(() =>
   }))
 );
 
-// 'boxing' is client-only for now (M1 scene preview); not added to the shared EventId used by the server.
 type ActiveScreen = 'hub' | EventId | 'boxing';
+
+type LeaderboardModalRequest = {
+  sport: LeaderboardSportId;
+  difficulty: LeaderboardDifficulty;
+  originLabel: string;
+};
 
 export const App = () => {
   const [screen, setScreen] = useState<ActiveScreen>('hub');
+  const [leaderboardReq, setLeaderboardReq] =
+    useState<LeaderboardModalRequest | null>(null);
+  const dailyChallenge = getDailyChallengeSpec();
+
+  const openLeaderboardFrom = (
+    sport: LeaderboardSportId,
+    difficulty: LeaderboardDifficulty,
+    originLabel: string
+  ) => {
+    setLeaderboardReq({ sport, difficulty, originLabel });
+  };
+
+  const renderLeaderboardModal = () =>
+    leaderboardReq ? (
+      <ChampionshipLeaderboardPanel
+        initialSport={leaderboardReq.sport}
+        initialDifficulty={leaderboardReq.difficulty}
+        backLabel={`← Return to ${leaderboardReq.originLabel}`}
+        onPlaySport={(sport) => {
+          setLeaderboardReq(null);
+          if (screen !== sport) {
+            setScreen(sport);
+          }
+        }}
+        onClose={() => setLeaderboardReq(null)}
+      />
+    ) : null;
 
   if (screen === 'sprint-100m') {
     return (
@@ -40,63 +80,110 @@ export const App = () => {
         <button
           type="button"
           onClick={() => setScreen('hub')}
-          className="fixed bottom-3 left-3 z-30 cursor-pointer border border-white/20 bg-[#0b0f17]/90 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-300 backdrop-blur-xs transition hover:border-orange-400 hover:text-white"
+          className="fixed top-[4.4rem] right-2 z-30 cursor-pointer border border-white/20 bg-[#0b0f17]/92 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-300 transition hover:border-orange-400 hover:text-white sm:top-auto sm:right-auto sm:bottom-3 sm:left-3"
           title="Return to Event Selection"
         >
           ← Events
         </button>
         <Suspense
           fallback={
-            <div className="flex h-full w-full items-center justify-center bg-[#080b10] text-xs font-bold uppercase tracking-[0.2em] text-slate-400">
-              Loading 100m Dash...
-            </div>
+            <EventLoadingOverlay
+              eventKind="sprint-100m"
+              progress={null}
+              stageLabel="Loading 100m Dash..."
+              visible
+            />
           }
         >
-          <LazySprintRaceView />
+          <LazySprintRaceView
+            onOpenLeaderboard={(diff) =>
+              openLeaderboardFrom('sprint-100m', diff, '100m Dash')
+            }
+          />
         </Suspense>
+        {renderLeaderboardModal()}
       </div>
     );
   }
 
   if (screen === 'keirin') {
     return (
-      <Suspense
-        fallback={
-          <div className="flex h-[100dvh] w-full items-center justify-center bg-[#080b10] text-xs font-bold uppercase tracking-[0.2em] text-slate-400">
-            Loading Keirin Velodrome...
-          </div>
-        }
-      >
-        <LazyKeirinRaceView onReturnToHub={() => setScreen('hub')} />
-      </Suspense>
+      <>
+        <Suspense
+          fallback={
+            <div className="relative h-[100dvh] w-full bg-[#080b10]">
+              <EventLoadingOverlay
+                eventKind="keirin"
+                progress={null}
+                stageLabel="Loading Keirin Velodrome..."
+                visible
+              />
+            </div>
+          }
+        >
+          <LazyKeirinRaceView
+            onReturnToHub={() => setScreen('hub')}
+            onOpenLeaderboard={(diff) =>
+              openLeaderboardFrom('keirin', diff, 'Keirin Cycling')
+            }
+          />
+        </Suspense>
+        {renderLeaderboardModal()}
+      </>
     );
   }
 
   if (screen === 'pistol-25m') {
     return (
-      <Suspense
-        fallback={
-          <div className="flex h-[100dvh] w-full items-center justify-center bg-[#080b10] text-xs font-bold uppercase tracking-[0.2em] text-slate-400">
-            Loading Shooting Range...
-          </div>
-        }
-      >
-        <LazyPistolRaceView onReturnToHub={() => setScreen('hub')} />
-      </Suspense>
+      <>
+        <Suspense
+          fallback={
+            <div className="relative h-[100dvh] w-full bg-[#080b10]">
+              <EventLoadingOverlay
+                eventKind="pistol-25m"
+                progress={null}
+                stageLabel="Loading 25m Indoor Range..."
+                visible
+              />
+            </div>
+          }
+        >
+          <LazyPistolRaceView
+            onReturnToHub={() => setScreen('hub')}
+            onOpenLeaderboard={(diff) =>
+              openLeaderboardFrom('pistol-25m', diff, '25m Pistol')
+            }
+          />
+        </Suspense>
+        {renderLeaderboardModal()}
+      </>
     );
   }
 
   if (screen === 'boxing') {
     return (
-      <Suspense
-        fallback={
-          <div className="flex h-[100dvh] w-full items-center justify-center bg-[#05070b] text-xs font-bold uppercase tracking-[0.2em] text-slate-400">
-            Loading Boxing Arena...
-          </div>
-        }
-      >
-        <LazyBoxingSceneView onReturnToHub={() => setScreen('hub')} />
-      </Suspense>
+      <>
+        <Suspense
+          fallback={
+            <div className="relative h-[100dvh] w-full bg-[#05070b]">
+              <EventLoadingOverlay
+                eventKind="boxing"
+                progress={null}
+                stageLabel="Loading Boxing Arena..."
+                visible
+              />
+            </div>
+          }
+        >
+          <LazyBoxingSceneView
+            onReturnToHub={() => setScreen('hub')}
+            onOpenLeaderboard={(diff) =>
+              openLeaderboardFrom('boxing', diff, 'Boxing')
+            }
+          />
+        </Suspense>
+        {renderLeaderboardModal()}
+      </>
     );
   }
 
@@ -107,20 +194,18 @@ export const App = () => {
       <div className="mx-auto w-full max-w-3xl">
         <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center bg-orange-500 text-sm font-black tracking-tight text-slate-950">
-              OP
-            </div>
-            <div>
+            <OlympulseLogo variant="full" className="h-12 w-auto sm:h-14" />
+            <div className="border-l border-white/15 pl-3">
               <p className="text-[10px] font-black uppercase tracking-[0.24em] text-[#d4a72c]">
-                OLYMPULSE CHAMPIONSHIPS
+                World Championships
               </p>
-              <h1 className="text-xl font-black uppercase tracking-wide text-white sm:text-2xl">
+              <h1 className="text-lg font-black uppercase tracking-wide text-white sm:text-xl">
                 Select Event
               </h1>
             </div>
           </div>
           <span className="border border-white/15 bg-[#10151e] px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-slate-300">
-            3 Playable Events
+            4 Playable Events
           </span>
         </header>
 
@@ -215,7 +300,7 @@ export const App = () => {
             </div>
           </button>
 
-          {/* Event 4: Boxing (M1 scene preview, no gameplay yet) */}
+          {/* Event 4: Boxing Championship */}
           <button
             type="button"
             data-event="boxing"
@@ -229,14 +314,15 @@ export const App = () => {
                   Combat • Event 04
                 </span>
                 <span className="bg-[#171e2b] px-2 py-0.5 font-mono text-[10px] font-bold text-[#e5b842]">
-                  PREVIEW
+                  TOURNAMENT • 1V1
                 </span>
               </div>
               <h2 className="mt-2 text-lg font-black uppercase tracking-tight text-white">
                 Boxing Championship
               </h2>
               <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
-                Red corner vs blue corner. Arena preview: gameplay arrives in the next milestone.
+                Red corner vs blue corner. Step into the ring for 3-round
+                tournament bouts, 1v1 exhibition, or free sparring.
               </p>
             </div>
             <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3 text-xs font-black uppercase tracking-wider text-red-400 group-hover:text-red-300">
@@ -245,7 +331,41 @@ export const App = () => {
             </div>
           </button>
         </div>
+
+        {/* Championship Leaderboards & Daily Challenge Bar */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border border-[#d4a72c]/40 bg-[#10151e] px-4 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <OlympulseLogo variant="emblem" className="h-9 w-9" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="bg-[#d4a72c] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-slate-950">
+                  Daily • {dailyChallenge.utcDateKey} UTC
+                </span>
+                <span className="text-[10px] font-black uppercase tracking-wider text-orange-300">
+                  {dailyChallenge.sportLabel}
+                </span>
+              </div>
+              <p className="mt-0.5 truncate text-xs font-bold text-slate-200">
+                {dailyChallenge.title} —{' '}
+                <span className="font-normal text-slate-400">
+                  Daily, Weekly &amp; All-Time Rankings
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            data-control="open-leaderboards"
+            onClick={() => openLeaderboardFrom('sprint-100m', 'medium', 'Events')}
+            className="cursor-pointer bg-[#d4a72c] px-4 py-2 text-xs font-black uppercase tracking-wider text-slate-950 transition hover:brightness-110"
+          >
+            Leaderboards &amp; Records
+          </button>
+        </div>
       </div>
+
+      {renderLeaderboardModal()}
     </div>
   );
 };

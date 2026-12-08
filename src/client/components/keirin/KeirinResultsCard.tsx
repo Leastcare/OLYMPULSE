@@ -1,7 +1,13 @@
 import type { KeirinHudSnapshot } from '../../keirin/types';
+import type { LeaderboardSaveState } from '../../hooks/useLeaderboardSubmit';
+import { LeaderboardSaveBadge } from '../LeaderboardSaveBadge';
+import { OlympulseLogo } from '../OlympulseLogo';
 
 type KeirinResultsCardProps = {
   hud: KeirinHudSnapshot;
+  saveState?: LeaderboardSaveState | undefined;
+  onRetrySave?: (() => void) | undefined;
+  onOpenLeaderboard?: (() => void) | undefined;
   onRaceAgain: () => void;
   onChangeSetup: () => void;
   onReturnToHub: () => void;
@@ -12,6 +18,9 @@ const formatTime = (ms: number | null): string =>
 
 export const KeirinResultsCard = ({
   hud,
+  saveState,
+  onRetrySave,
+  onOpenLeaderboard,
   onRaceAgain,
   onChangeSetup,
   onReturnToHub,
@@ -21,20 +30,23 @@ export const KeirinResultsCard = ({
   return (
     <section className="animate-broadcast-in border border-white/15 bg-[#0e131c]/96 p-3.5 shadow-2xl sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-        <div>
-          <div className="text-[9px] font-black uppercase tracking-[0.22em] text-[#d4a72c]">
-            Official 6-Rider Keirin Results • {hud.difficultyName}
-          </div>
-          {winner && (
-            <div className="mt-0.5 flex items-baseline gap-2">
-              <span className="text-sm font-black uppercase tracking-wide text-white sm:text-base">
-                {winner.displayName} ({winner.teamCode})
-              </span>
-              <span className="font-mono text-base font-black text-[#e5b842] tabular-nums">
-                {formatTime(winner.finishTimeMs)}
-              </span>
+        <div className="flex items-center gap-2.5">
+          <OlympulseLogo variant="emblem" className="h-8 w-8" />
+          <div>
+            <div className="text-[9px] font-black uppercase tracking-[0.22em] text-[#d4a72c]">
+              Official 6-Rider Keirin Results • {hud.difficultyName}
             </div>
-          )}
+            {winner && (
+              <div className="mt-0.5 flex items-baseline gap-2">
+                <span className="text-sm font-black uppercase tracking-wide text-white sm:text-base">
+                  {winner.displayName} ({winner.teamCode})
+                </span>
+                <span className="font-mono text-base font-black text-[#e5b842] tabular-nums">
+                  {formatTime(winner.finishTimeMs)}
+                </span>
+              </div>
+            )}
+          </div>
         </div>
 
         <span className="border border-[#d4a72c]/60 bg-[#251f10] px-2.5 py-1 font-mono text-xs font-black text-[#e5b842] tabular-nums">
@@ -98,6 +110,15 @@ export const KeirinResultsCard = ({
           );
         })}
       </div>
+
+      {saveState && (
+        <LeaderboardSaveBadge
+          sport="keirin"
+          state={saveState}
+          onRetry={onRetrySave}
+          onOpenLeaderboard={onOpenLeaderboard}
+        />
+      )}
 
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
         <button

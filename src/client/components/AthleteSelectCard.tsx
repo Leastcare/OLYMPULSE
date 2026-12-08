@@ -87,12 +87,12 @@ export const AthleteSelectCard = ({
               />
 
               <div className="flex items-center gap-2">
-                <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden border border-white/15 bg-[#080b10] sm:h-14 sm:w-14">
+                <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden border border-white/15 bg-[#080b10] sm:h-16 sm:w-16 sm:bg-[#141c29] sm:ring-1 sm:ring-white/10">
                   {portraitUrl ? (
                     <img
                       src={portraitUrl}
                       alt={`${profile.displayName} 3D athlete`}
-                      className="h-full w-full object-cover object-top"
+                      className="h-full w-full object-cover object-top sm:brightness-110 sm:contrast-105"
                     />
                   ) : (
                     <div

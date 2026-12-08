@@ -1,7 +1,10 @@
-import { Suspense, lazy, useCallback, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { getAthleteProfile } from '../config/athletes';
 import { useSprintEngine } from '../hooks/useSprintEngine';
+import { useLeaderboardSubmit } from '../hooks/useLeaderboardSubmit';
 import { useViewportLayout } from '../hooks/viewportLayout';
+import { normalizeSportDifficulty } from '../../shared/leaderboard';
+import type { LeaderboardDifficulty } from '../../shared/leaderboard';
 import type { RosterTeamId } from '../three/rosterModelSpec';
 import { isWebGLAvailable } from '../three/webglSupport';
 import type { CountdownStep, RacePhase, TimingGrade } from '../types/sprint';
@@ -9,8 +12,11 @@ import { AthleteSelectCard } from './AthleteSelectCard';
 import { AthleteSprite } from './AthleteSprite';
 import { BurstMeter } from './BurstMeter';
 import { DifficultySelectCard } from './DifficultySelectCard';
+import { EventLoadingOverlay } from './EventLoadingOverlay';
 import { MobileOverlayHudBars } from './MobileOverlayHudBars';
+import { OlympulseLogo } from './OlympulseLogo';
 import { PodiumResultsCard } from './PodiumResultsCard';
+import { UnifiedSoundControl } from './SoundControlModal';
 
 const LazyThreeSprintViewport = lazy(() =>
   import('./ThreeSprintViewport').then((mod) => ({
@@ -54,35 +60,11 @@ const formatOrdinal = (rank: number): string => {
   return `${rank}TH`;
 };
 
-const VolumeOnIcon = () => (
-  <svg
-    viewBox="0 0 20 20"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    className="h-4 w-4"
-    aria-hidden="true"
-  >
-    <path d="M3 8v4h3.5L11 15.5v-11L6.5 8H3Z" />
-    <path d="M14 7.2a4.5 4.5 0 0 1 0 5.6M16.2 5a7.5 7.5 0 0 1 0 10" />
-  </svg>
-);
+type SprintRaceViewProps = {
+  onOpenLeaderboard?: (difficulty: LeaderboardDifficulty) => void;
+};
 
-const VolumeOffIcon = () => (
-  <svg
-    viewBox="0 0 20 20"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    className="h-4 w-4"
-    aria-hidden="true"
-  >
-    <path d="M3 8v4h3.5L11 15.5v-11L6.5 8H3Z" />
-    <path d="m14 7.5 4 5M18 7.5l-4 5" />
-  </svg>
-);
-
-export const SprintRaceView = () => {
+export const SprintRaceView = ({ onOpenLeaderboard }: SprintRaceViewProps) => {
   const {
     hud,
     selectedAthleteId,
@@ -92,8 +74,6 @@ export const SprintRaceView = () => {
     renderSnapshotRef,
     registerRunnerRef,
     burstNeedleRef,
-    soundEnabled,
-    toggleSound,
     startRace,
     resetRace,
     onSprintPointerDown,
@@ -114,6 +94,15 @@ export const SprintRaceView = () => {
     Partial<Record<RosterTeamId, string>>
   >({});
   const [resultsPeekMode, setResultsPeekMode] = useState(false);
+  const [celebrationDelayElapsed, setCelebrationDelayElapsed] = useState(false);
+  const [skipCelebrationWait, setSkipCelebrationWait] = useState(false);
+  const [runNonce, setRunNonce] = useState(1);
+  const {
+    saveState,
+    submit: submitRecord,
+    retry: retrySave,
+    reset: resetSaveState,
+  } = useLeaderboardSubmit();
 
   const selectedProfile = getAthleteProfile(selectedAthleteId);
 
@@ -146,13 +135,60 @@ export const SprintRaceView = () => {
 
   const handleStartRace = () => {
     setResultsPeekMode(false);
+    setCelebrationDelayElapsed(false);
+    setSkipCelebrationWait(false);
+    setRunNonce((n) => n + 1);
+    resetSaveState();
     startRace();
   };
 
   const handleResetSetup = () => {
     setResultsPeekMode(false);
+    setCelebrationDelayElapsed(false);
+    setSkipCelebrationWait(false);
+    resetSaveState();
     resetRace();
   };
+
+  useEffect(() => {
+    if (hud.status !== 'finished' || !hud.raceResult) {
+      return;
+    }
+    const playerStanding = hud.raceResult.standings.find(
+      (s) => s.identity.controller === 'human'
+    );
+    if (playerStanding) {
+      const diff = normalizeSportDifficulty(hud.difficultyId) ?? 'medium';
+      submitRecord({
+        sport: 'sprint-100m',
+        difficulty: diff,
+        submissionId: `${hud.raceResult.raceId}-${runNonce}-${Math.round(playerStanding.finishTimeMs)}`,
+        finishTimeMs: Math.round(playerStanding.finishTimeMs),
+        reactionMs: playerStanding.startReactionMs,
+        burstGrade: hud.burstGrade,
+        peakSpeedPercent: hud.peakSpeedPercent,
+        athleteId: selectedAthleteId,
+        rank: playerStanding.rank,
+      });
+    }
+    const celebrationDelayMs = isMobileLayout ? 3600 : 2800;
+    const timer = window.setTimeout(() => {
+      setCelebrationDelayElapsed(true);
+    }, celebrationDelayMs);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [
+    hud.status,
+    hud.raceResult,
+    hud.difficultyId,
+    hud.burstGrade,
+    hud.peakSpeedPercent,
+    selectedAthleteId,
+    isMobileLayout,
+    runNonce,
+    submitRecord,
+  ]);
 
   const isIdle = hud.status === 'idle';
   const isActiveRace = hud.status === 'countdown' || hud.status === 'running';
@@ -190,9 +226,12 @@ export const SprintRaceView = () => {
           <div className="relative h-full w-full">
             <Suspense
               fallback={
-                <div className="flex h-full w-full items-center justify-center bg-[#080b10] text-xs font-bold uppercase tracking-[0.2em] text-slate-400">
-                  Preparing Stadium...
-                </div>
+                <EventLoadingOverlay
+                  eventKind="sprint-100m"
+                  progress={null}
+                  stageLabel="Preparing Stadium..."
+                  visible
+                />
               }
             >
               <LazyThreeSprintViewport
@@ -315,14 +354,14 @@ export const SprintRaceView = () => {
           {/* Top Broadcast Telemetry Strip */}
           <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 px-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))]">
             {/* Top-Left Broadcast Identification & Phase */}
-            <div className="flex flex-col gap-1">
-              <div className="flex items-center overflow-hidden rounded border border-white/15 bg-[#0b0f17]/88 shadow-lg backdrop-blur-xs">
-                <div className="flex items-center gap-1.5 bg-orange-500 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-slate-950">
+            <div className="flex min-w-0 flex-col gap-1">
+              <div className="flex items-center overflow-hidden rounded border border-white/15 bg-[#0b0f17]/94 shadow-lg">
+                <div className="flex items-center gap-1.5 bg-red-600 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-white">
                   <span>100M</span>
                 </div>
-                <div className="flex items-center gap-2 px-2.5 py-1 text-[11px] font-bold text-white">
+                <div className="flex items-center gap-1.5 whitespace-nowrap px-2 py-1 text-[10px] font-bold text-white sm:gap-2 sm:px-2.5 sm:text-[11px]">
                   <span
-                    className="h-2 w-2 rounded-full"
+                    className="h-2 w-2 shrink-0 rounded-full"
                     style={{ backgroundColor: selectedProfile.jersey.primary }}
                   />
                   <span>
@@ -330,9 +369,16 @@ export const SprintRaceView = () => {
                   </span>
                 </div>
                 <div
-                  className={`hidden border-l px-2.5 py-1 text-[10px] font-extrabold tracking-wider sm:block ${PHASE_ACCENTS[hud.phase]}`}
+                  className={`whitespace-nowrap border-l px-2 py-1 text-[9px] font-extrabold tracking-wider sm:px-2.5 sm:text-[10px] ${PHASE_ACCENTS[hud.phase]}`}
                 >
-                  {PHASE_LABELS[hud.phase]}
+                  <span className="sm:hidden">
+                    {hud.phase === 'start'
+                      ? '0–15M'
+                      : hud.phase === 'drive'
+                        ? '15–75M'
+                        : 'BURST'}
+                  </span>
+                  <span className="hidden sm:inline">{PHASE_LABELS[hud.phase]}</span>
                 </div>
               </div>
 
@@ -357,13 +403,13 @@ export const SprintRaceView = () => {
             </div>
 
             {/* Top-Right Position, Clock & Compact Controls */}
-            <div className="pointer-events-auto flex items-center gap-1.5">
-              <div className="flex items-center gap-2 rounded border border-white/15 bg-[#0b0f17]/88 px-2.5 py-1 shadow-lg backdrop-blur-xs">
-                <span className="font-mono text-xs font-black tracking-wide text-[#e5b842] tabular-nums">
+            <div className="pointer-events-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+              <div className="flex items-center gap-1.5 rounded border border-white/15 bg-[#0b0f17]/94 px-2 py-1 shadow-lg sm:gap-2 sm:px-2.5">
+                <span className="font-mono text-[11px] font-black tracking-wide text-[#e5b842] tabular-nums sm:text-xs">
                   {formatOrdinal(hud.playerRank)}
                 </span>
                 <span className="h-3 w-px bg-white/15" />
-                <span className="font-mono text-sm font-black tracking-tight text-white tabular-nums sm:text-base">
+                <span className="font-mono text-xs font-black tracking-tight text-white tabular-nums sm:text-base">
                   {formatRaceTime(hud.elapsedMs)}
                 </span>
               </div>
@@ -372,7 +418,7 @@ export const SprintRaceView = () => {
                 type="button"
                 disabled={!canUse3D}
                 onClick={toggleViewMode}
-                className="cursor-pointer rounded border border-white/15 bg-[#0b0f17]/88 px-2 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-200 backdrop-blur-xs transition hover:border-white/35 disabled:opacity-45"
+                className="cursor-pointer rounded border border-white/15 bg-[#0b0f17]/92 px-2 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-200 transition hover:border-white/35 disabled:opacity-45"
                 title={
                   canUse3D
                     ? `Switch to ${activeViewMode === '3d' ? '2D' : '3D'} view`
@@ -382,20 +428,16 @@ export const SprintRaceView = () => {
                 {activeViewMode.toUpperCase()}
               </button>
 
-              <button
-                type="button"
-                onClick={toggleSound}
-                className="cursor-pointer rounded border border-white/15 bg-[#0b0f17]/88 p-1.5 text-slate-200 backdrop-blur-xs transition hover:border-white/35"
-                title={soundEnabled ? 'Mute sound' : 'Unmute sound'}
-                aria-label={soundEnabled ? 'Mute sound' : 'Unmute sound'}
-              >
-                {soundEnabled ? <VolumeOnIcon /> : <VolumeOffIcon />}
-              </button>
+              <UnifiedSoundControl
+                compact
+                title="100m Dash • Sound Controls"
+                className="py-1.5"
+              />
 
               <button
                 type="button"
                 onClick={handleResetSetup}
-                className="cursor-pointer rounded border border-white/15 bg-[#0b0f17]/88 px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-300 backdrop-blur-xs transition hover:border-orange-400/60 hover:text-white"
+                className="cursor-pointer rounded border border-white/15 bg-[#0b0f17]/92 px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-300 transition hover:border-orange-400/60 hover:text-white"
                 title="Exit heat to setup"
               >
                 EXIT
@@ -660,7 +702,7 @@ export const SprintRaceView = () => {
                 onPointerCancel={onSprintPointerEnd}
                 onLostPointerCapture={onSprintPointerEnd}
                 onContextMenu={(e) => e.preventDefault()}
-                className={`pointer-events-auto flex touch-none flex-col items-center justify-center rounded-md border-2 px-3 text-center shadow-xl backdrop-blur-xs transition-colors active:scale-[0.98] disabled:opacity-40 ${
+                className={`pointer-events-auto flex touch-none flex-col items-center justify-center rounded-md border-2 px-3 text-center shadow-xl transition-colors active:scale-[0.98] disabled:opacity-40 ${
                   isPortraitMobile ? 'h-[72px] w-[47%]' : 'h-16 w-44'
                 } ${
                   hud.isSprinting && canHoldSprint
@@ -695,7 +737,7 @@ export const SprintRaceView = () => {
                 disabled={!showBurstAction}
                 onPointerDown={onMobileBurstPointerDown}
                 onContextMenu={(e) => e.preventDefault()}
-                className={`pointer-events-auto flex touch-none flex-col items-center justify-center rounded-md border-2 px-3 text-center shadow-xl backdrop-blur-xs transition-colors active:scale-[0.98] ${
+                className={`pointer-events-auto flex touch-none flex-col items-center justify-center rounded-md border-2 px-3 text-center shadow-xl transition-colors active:scale-[0.98] ${
                   isPortraitMobile ? 'h-[72px] w-[47%]' : 'h-16 w-44'
                 } ${
                   showBurstAction
@@ -733,9 +775,7 @@ export const SprintRaceView = () => {
           {/* Broadcast Header Bar (Only in Pre-Race Setup) */}
           <header className="mx-auto mb-3 flex w-full max-w-4xl items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded bg-orange-500 text-sm font-black tracking-tight text-slate-950 shadow">
-                OP
-              </div>
+              <OlympulseLogo variant="emblem" className="h-10 w-10" />
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#d4a72c]">
                   OLYMPULSE CHAMPIONSHIPS
@@ -747,6 +787,20 @@ export const SprintRaceView = () => {
             </div>
 
             <div className="flex items-center gap-1.5">
+              {onOpenLeaderboard && (
+                <button
+                  type="button"
+                  data-control="sprint-leaderboard"
+                  onClick={() =>
+                    onOpenLeaderboard(
+                      normalizeSportDifficulty(selectedDifficultyId) ?? 'medium'
+                    )
+                  }
+                  className="cursor-pointer rounded border border-[#d4a72c]/50 bg-[#10151e]/90 px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-[#e5b842] transition hover:border-[#d4a72c] hover:bg-[#1a1812]"
+                >
+                  Records
+                </button>
+              )}
               <button
                 type="button"
                 disabled={!canUse3D}
@@ -755,15 +809,10 @@ export const SprintRaceView = () => {
               >
                 {activeViewMode.toUpperCase()}
               </button>
-              <button
-                type="button"
-                onClick={toggleSound}
-                className="cursor-pointer rounded border border-white/15 bg-[#10151e]/90 p-2 text-slate-200 transition hover:border-white/35"
-                title={soundEnabled ? 'Mute sound' : 'Enable sound'}
-                aria-label={soundEnabled ? 'Mute sound' : 'Enable sound'}
-              >
-                {soundEnabled ? <VolumeOnIcon /> : <VolumeOffIcon />}
-              </button>
+              <UnifiedSoundControl
+                title="100m Dash • Sound Controls"
+                className="px-2.5 py-1.5 text-[11px]"
+              />
             </div>
           </header>
 
@@ -794,8 +843,66 @@ export const SprintRaceView = () => {
         </div>
       )}
 
+      {/* POST-RACE CELEBRATION BEAT (DESKTOP 2.8s / MOBILE 3.6s PRESERVED) & RESULTS OVERLAY */}
+      {isFinished &&
+        hud.raceResult &&
+        !celebrationDelayElapsed &&
+        !skipCelebrationWait &&
+        (isMobileLayout ? (
+          <div className="pointer-events-none relative z-20 flex h-full w-full flex-col justify-end p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <div className="mx-auto flex w-full max-w-md items-center justify-between gap-3 border-l-4 border-[#d4a72c] bg-[#0b0f17]/94 px-4 py-3 shadow-2xl">
+              <div>
+                <div className="text-[9px] font-black uppercase tracking-[0.22em] text-[#d4a72c]">
+                  Official Result • Celebration
+                </div>
+                <div className="mt-0.5 text-sm font-black uppercase tracking-wide text-white">
+                  {formatOrdinal(hud.playerRank)} • {selectedProfile.team.code}{' '}
+                  <span className="font-mono text-[#e5b842] tabular-nums">
+                    {hud.playerFinishTimeMs !== null
+                      ? formatRaceTime(hud.playerFinishTimeMs)
+                      : ''}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSkipCelebrationWait(true)}
+                className="pointer-events-auto cursor-pointer bg-orange-500 px-3.5 py-2 text-[11px] font-black uppercase tracking-wider text-slate-950 transition hover:bg-orange-400"
+              >
+                Results ▶
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="pointer-events-none relative z-20 flex h-full w-full items-end justify-between p-6">
+            <div className="animate-broadcast-in border-l-4 border-[#d4a72c] bg-[#0b0f17]/88 px-4 py-2.5 shadow-xl backdrop-blur-xs">
+              <div className="text-[9px] font-black uppercase tracking-[0.22em] text-[#d4a72c]">
+                Official Finish • Victory Celebration
+              </div>
+              <div className="mt-0.5 text-sm font-black uppercase tracking-wide text-white">
+                {formatOrdinal(hud.playerRank)} • {selectedProfile.team.code}{' '}
+                <span className="font-mono text-[#e5b842] tabular-nums">
+                  {hud.playerFinishTimeMs !== null
+                    ? formatRaceTime(hud.playerFinishTimeMs)
+                    : ''}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSkipCelebrationWait(true)}
+              className="pointer-events-auto cursor-pointer border border-white/25 bg-[#0b0f17]/88 px-3.5 py-2 text-xs font-black uppercase tracking-wider text-white transition hover:border-orange-400"
+            >
+              Results ▶
+            </button>
+          </div>
+        ))}
+
       {/* POST-RACE RESULTS & LIVE LINEUP PRESENTATION OVERLAY */}
-      {isFinished && hud.raceResult && (
+      {isFinished &&
+        hud.raceResult &&
+        (celebrationDelayElapsed || skipCelebrationWait) && (
         <div className="pointer-events-none relative z-20 flex h-full w-full flex-col justify-between p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.55rem,env(safe-area-inset-top))] sm:p-5">
           {/* Top Finish Banner + Peek Stadium Lineup Toggle */}
           <div className="pointer-events-auto mx-auto flex w-full max-w-4xl items-center justify-between gap-2">
@@ -829,6 +936,16 @@ export const SprintRaceView = () => {
                 playerBurstGrade={hud.burstGrade}
                 playerBurstChargeConsumed={hud.burstChargeConsumed}
                 playerPeakSpeedPercent={hud.peakSpeedPercent}
+                saveState={saveState}
+                onRetrySave={retrySave}
+                onOpenLeaderboard={
+                  onOpenLeaderboard
+                    ? () =>
+                        onOpenLeaderboard(
+                          normalizeSportDifficulty(hud.difficultyId) ?? 'medium'
+                        )
+                    : undefined
+                }
                 onRaceAgain={handleStartRace}
                 onChangeDifficulty={handleResetSetup}
               />

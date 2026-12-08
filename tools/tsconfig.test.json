@@ -37,6 +37,9 @@
     "../src/client/pistol/**/*.ts",
     "../src/client/three/**/*.ts",
     "../src/client/types/**/*.ts",
+    "../src/client/services/audioPreferences.ts",
+    "../src/client/services/crowdAudioSynthesizer.ts",
+    "../src/server/leaderboardService.ts",
     "../src/shared/**/*.ts"
   ],
   "exclude": []

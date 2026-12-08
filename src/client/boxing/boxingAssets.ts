@@ -52,14 +52,31 @@ export const TARGET_HEAD_Y = 1.543;
  * Ring + clip set, loaded once per scene. The browser HTTP cache makes a re-entry cheap; disposing the scene
  * frees GPU resources.
  */
-export const loadSharedAssets = async (loader: GLTFLoader = new GLTFLoader()): Promise<SharedBoxingAssets> => {
-  const [ring, anims, m7, walk, m7b] = await Promise.all([
-    loader.loadAsync(v(ringUrl)),
-    loader.loadAsync(v(boxerAnimsUrl)),
-    loader.loadAsync(v(boxerAnimsM7Url)),
-    loader.loadAsync(v(boxerAnimsWalkUrl)),
-    loader.loadAsync(v(boxerAnimsM7bUrl)),
-  ]);
+export const loadSharedAssets = async (
+  loader: GLTFLoader = new GLTFLoader(),
+  onProgress?: (fraction: number, label: string) => void
+): Promise<SharedBoxingAssets> => {
+  const urls: readonly [string, string][] = [
+    [v(ringUrl), 'Building Championship Ring'],
+    [v(boxerAnimsUrl), 'Loading Combat Animations'],
+    [v(boxerAnimsM7Url), 'Loading Match Presentation'],
+    [v(boxerAnimsWalkUrl), 'Loading Ring Walkouts'],
+    [v(boxerAnimsM7bUrl), 'Loading Corner Motion Clips'],
+  ];
+  let done = 0;
+  onProgress?.(0.05, 'Initializing Boxing Arena');
+  const results = await Promise.all(
+    urls.map(async ([url, label]) => {
+      const gltf = await loader.loadAsync(url);
+      done += 1;
+      onProgress?.(Math.min(0.82, 0.08 + (done / urls.length) * 0.74), label);
+      return gltf;
+    })
+  );
+  const [ring, anims, m7, walk, m7b] = results;
+  if (!ring || !anims || !m7 || !walk || !m7b) {
+    throw new Error('Missing shared boxing assets');
+  }
   return { ring: ring.scene, clips: [...anims.animations, ...m7.animations, ...walk.animations, ...m7b.animations] };
 };
 

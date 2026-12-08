@@ -134,11 +134,13 @@ export const computeBroadcastCameraTargets = (
   }
 
   // Stage C — Finish & Authoritative Winner Camera (triggers after player crosses or race completes)
+  // On mobile viewports, keep the celebration camera locked on the player's own athlete so it never switches away.
   const playerCrossed = primary?.finished ?? false;
   if (snapshot.status === 'finished' || playerCrossed) {
     const winner = resolveAuthoritativeWinner(snapshot.racers) ?? primary;
-    const winnerX = winner ? getLaneCenterX(winner.lane) : playerX;
-    const winnerDist = winner ? getVisualDistance(winner, ctx) : 100;
+    const focusTarget = isCompactMobile ? (primary ?? winner) : winner;
+    const winnerX = focusTarget ? getLaneCenterX(focusTarget.lane) : playerX;
+    const winnerDist = focusTarget ? getVisualDistance(focusTarget, ctx) : 100;
     const winnerZ = -winnerDist;
     const postSec = ctx.postFinishElapsedSec ?? (snapshot.status === 'finished' ? 2.5 : 0);
 

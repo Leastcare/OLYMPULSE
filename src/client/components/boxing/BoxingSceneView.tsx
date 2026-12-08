@@ -5,6 +5,7 @@ import type { BoxerCorner } from '../../boxing/BoxerActor';
 import type { HitEvent } from '../../boxing/boxingCombat';
 import type { AIDifficulty } from '../../boxing/boxingAI';
 import { isWebGLAvailable } from '../../three/webglSupport';
+import { EventLoadingOverlay } from '../EventLoadingOverlay';
 import { BoxingTouchControls } from './BoxingTouchControls';
 import { DEFAULT_MATCH, advancingCorner } from '../../boxing/boxingMatch';
 import type { MatchConfig } from '../../boxing/boxingMatch';
@@ -14,12 +15,17 @@ import type { CharacterId } from '../../boxing/boxingRoster';
 import { BetweenRounds, Bracket, ResultScreen, TournamentSummary, ghostBtn } from './BoxingMatchPanels';
 import type { MatchView } from './BoxingMatchPanels';
 import { BoxingCharacterSelect, FadeToBlack } from './BoxingCharacterSelect';
-import { formatClock, methodText } from '../../boxing/boxingFormat';
+import { formatClock, methodText, totalsOf } from '../../boxing/boxingFormat';
 import { BoxingAudio } from '../../boxing/boxingAudio';
 import type { VolumeSettings } from '../../boxing/boxingAudio';
 import { connectBoxingAudio } from '../../boxing/boxingAudioRouter';
 import { BoxingRecoveryMeter } from './BoxingRecoveryMeter';
 import { BoxingMatchupPanel } from './BoxingMatchupPanel';
+import { useLeaderboardSubmit } from '../../hooks/useLeaderboardSubmit';
+import { normalizeSportDifficulty } from '../../../shared/leaderboard';
+import type { LeaderboardDifficulty } from '../../../shared/leaderboard';
+import { SoundMixerPanel, VolumeIcon } from '../SoundControlModal';
+import { subscribeSharedAudioVolumes } from '../../services/audioPreferences';
 
 /**
  * Phases of the boxing experience (M7):
@@ -51,6 +57,7 @@ const matchConfig = (): MatchConfig => {
 
 type BoxingSceneViewProps = {
   onReturnToHub: () => void;
+  onOpenLeaderboard?: (difficulty: LeaderboardDifficulty) => void;
 };
 
 const isTouchDevice = (): boolean => window.matchMedia?.('(pointer: coarse)').matches ?? false;
@@ -67,10 +74,17 @@ const Initials = ({ name, corner }: { name: string; corner: BoxerCorner }) => (
   </span>
 );
 
-export const BoxingSceneView = ({ onReturnToHub }: BoxingSceneViewProps) => {
+export const BoxingSceneView = ({ onReturnToHub, onOpenLeaderboard }: BoxingSceneViewProps) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<BoxingSceneController | null>(null);
   const audioRef = useRef<BoxingAudio | null>(null);
+  const {
+    saveState,
+    submit: submitRecord,
+    retry: retrySave,
+    reset: resetSaveState,
+  } = useLeaderboardSubmit();
+  const boutSeqRef = useRef(0);
   // Lazy initialiser: isWebGLAvailable() creates a throwaway WebGL context, so it must run once, not on every
   // render (the 5 Hz HUD re-renders otherwise exhausted Chrome's context limit and killed the game's context).
   const [webgl] = useState(isWebGLAvailable);
@@ -81,6 +95,10 @@ export const BoxingSceneView = ({ onReturnToHub }: BoxingSceneViewProps) => {
   const [dummyGuard, setDummyGuard] = useState(false);
   const [aiOn, setAiOn] = useState(true);
   const [difficulty, setDifficulty] = useState<AIDifficulty>('normal');
+  const difficultyRef = useRef<AIDifficulty>('normal');
+  useEffect(() => {
+    difficultyRef.current = difficulty;
+  }, [difficulty]);
   const [touch] = useState(isTouchDevice);
   const [conditions, setConditions] = useState<Record<BoxerCorner, ConditionSnapshot | null>>({ red: null, blue: null });
   const [lastHit, setLastHit] = useState<HitEvent | null>(null);
@@ -222,25 +240,64 @@ export const BoxingSceneView = ({ onReturnToHub }: BoxingSceneViewProps) => {
 
   // ---- 5 Hz HUD poll + exactly-once tournament recording + ending trigger ----
   useEffect(() => {
+    let prevPollKey = '';
     const id = window.setInterval(() => {
       const c = controllerRef.current;
       if (!c) return;
       const red = c.getCondition('red');
       const blue = c.getCondition('blue');
-      setConditions({ red: red ? { ...red } : null, blue: blue ? { ...blue } : null });
-      setCaption(c.inStage ? c.caption : '');
-      setGamepad(c.input.gamepadConnected);
-      setStageLabel(c.stageLabel);
+      const nextCaption = c.inStage ? c.caption : '';
+      const nextGamepad = c.input.gamepadConnected;
+      const nextStageLabel = c.stageLabel;
       const m = c.getMatch();
-      setMatchView(
-        m
-          ? { state: m.state, round: m.round, rounds: m.config.rounds, clock: m.clock, stateLeft: m.stateLeft, roundSeconds: m.config.roundSeconds, fightSeconds: m.fightSeconds, cards: m.cards.map((r) => r.map((x) => ({ ...x }))), stats: structuredClone(m.stats), result: m.result }
-          : null
-      );
+      const pollKey = `${phaseRef.current}|${c.isPaused}|${Math.round((red?.health ?? -1) * 10)}|${Math.round((red?.stamina ?? -1) * 10)}|${red?.down ? 1 : 0}|${red?.knockdowns ?? 0}|${red?.count ?? 0}|${Math.round((blue?.health ?? -1) * 10)}|${Math.round((blue?.stamina ?? -1) * 10)}|${blue?.down ? 1 : 0}|${blue?.knockdowns ?? 0}|${blue?.count ?? 0}|${m?.state ?? ''}|${m?.round ?? 0}|${Math.round((m?.clock ?? -1) * 10)}|${Math.round((m?.stateLeft ?? -1) * 10)}|${nextCaption}|${nextGamepad}|${nextStageLabel}`;
+      if (pollKey !== prevPollKey) {
+        prevPollKey = pollKey;
+        setConditions({ red: red ? { ...red } : null, blue: blue ? { ...blue } : null });
+        setCaption(nextCaption);
+        setGamepad(nextGamepad);
+        setStageLabel(nextStageLabel);
+        setMatchView(
+          m
+            ? { state: m.state, round: m.round, rounds: m.config.rounds, clock: m.clock, stateLeft: m.stateLeft, roundSeconds: m.config.roundSeconds, fightSeconds: m.fightSeconds, cards: m.cards.map((r) => r.map((x) => ({ ...x }))), stats: structuredClone(m.stats), result: m.result }
+            : null
+        );
+      }
       const b = boutRef.current;
       // the bout is over: play the ending once (KO / decision / draw)
       if (m && b && m.result && (m.state === 'MATCH_END' || m.state === 'RESULT') && phaseRef.current === 'match' && !endingStartedRef.current) {
         endingStartedRef.current = true;
+        const rt = totalsOf(m.stats.red);
+        const bt = totalsOf(m.stats.blue);
+        const won = m.result.winner === 'red';
+        const perfPoints = Math.max(
+          0,
+          Math.min(
+            2000,
+            Math.round(
+              (won ? 100 : m.result.winner === null ? 35 : 15) +
+                rt.solid * 4 +
+                rt.landed * 2 +
+                Math.round(rt.accuracy * 40) +
+                (m.result.method === 'KO' && won ? 60 : 0) -
+                bt.kd * 20
+            )
+          )
+        );
+        const diff = normalizeSportDifficulty(difficultyRef.current) ?? 'medium';
+        submitRecord({
+          sport: 'boxing',
+          difficulty: diff,
+          submissionId: `boxing-${boutSeqRef.current}-${Math.round(m.fightSeconds * 10)}-${perfPoints}`,
+          won,
+          method: m.result.method,
+          performancePoints: perfPoints,
+          cleanHits: rt.landed,
+          shotsThrown: rt.thrown,
+          solidHits: rt.solid,
+          knockdownsScored: rt.kd,
+          knockdownsSuffered: bt.kd,
+        });
         go('ending');
         const r = m.result;
         const t = tournamentRef.current;
@@ -260,7 +317,7 @@ export const BoxingSceneView = ({ onReturnToHub }: BoxingSceneViewProps) => {
       recordResult();
     }, 200);
     return () => window.clearInterval(id);
-  }, [go, recordResult]);
+  }, [go, recordResult, submitRecord]);
 
   const getController = useCallback(() => controllerRef.current, []);
   const getTouchInput = useCallback(() => controllerRef.current?.input ?? null, []);
@@ -301,6 +358,8 @@ export const BoxingSceneView = ({ onReturnToHub }: BoxingSceneViewProps) => {
   const startBout = (b: Bout) => {
     const c = controllerRef.current;
     if (!c) return;
+    boutSeqRef.current += 1;
+    resetSaveState();
     boutRef.current = b;
     setBout(b);
     endingStartedRef.current = false;
@@ -459,6 +518,12 @@ export const BoxingSceneView = ({ onReturnToHub }: BoxingSceneViewProps) => {
     setVolumes({ ...a.volumes });
   };
 
+  useEffect(() => {
+    return subscribeSharedAudioVolumes((next) => {
+      setVolumes({ ...next });
+    });
+  }, []);
+
   const t = tournament;
   const redName = bout?.red.name ?? (phase === 'sparring' ? character(selected).name : 'Red');
   const blueName = bout?.blue.name ?? 'Blue';
@@ -580,6 +645,11 @@ export const BoxingSceneView = ({ onReturnToHub }: BoxingSceneViewProps) => {
           onSparring={sparring}
           onExhibition={exhibition}
           onBack={onReturnToHub}
+          onLeaderboard={
+            onOpenLeaderboard
+              ? () => onOpenLeaderboard(normalizeSportDifficulty(difficulty) ?? 'medium')
+              : undefined
+          }
           onResume={t && t.playerMatch() ? () => go('bracket') : null}
         />
       )}
@@ -621,6 +691,11 @@ export const BoxingSceneView = ({ onReturnToHub }: BoxingSceneViewProps) => {
           onFight={fightTournament}
           onNewTournament={toMenu}
           onMenu={toMenu}
+          onLeaderboard={
+            onOpenLeaderboard
+              ? () => onOpenLeaderboard(normalizeSportDifficulty(difficulty) ?? 'medium')
+              : undefined
+          }
           extra={
             <div className="flex gap-1" data-control="difficulty">
               {(['easy', 'normal', 'hard'] satisfies AIDifficulty[]).map((d) => (
@@ -646,12 +721,30 @@ export const BoxingSceneView = ({ onReturnToHub }: BoxingSceneViewProps) => {
           progression={progression}
           medal={t && bout?.tournamentMatchId && !t.playerMatch() ? t.medal(t.playerId) : null}
           canRematch={!!bout && !bout.tournamentMatchId}
+          saveState={saveState}
+          onRetrySave={retrySave}
+          onOpenLeaderboard={
+            onOpenLeaderboard
+              ? () => onOpenLeaderboard(normalizeSportDifficulty(difficulty) ?? 'medium')
+              : undefined
+          }
           onRematch={rematch}
           onContinue={bout?.tournamentMatchId ? continueTournament : null}
           onMenu={toMenu}
         />
       )}
-      {phase === 'summary' && t && <TournamentSummary t={t} onNew={toMenu} onMenu={toMenu} />}
+      {phase === 'summary' && t && (
+        <TournamentSummary
+          t={t}
+          onNew={toMenu}
+          onMenu={toMenu}
+          onLeaderboard={
+            onOpenLeaderboard
+              ? () => onOpenLeaderboard(normalizeSportDifficulty(difficulty) ?? 'medium')
+              : undefined
+          }
+        />
+      )}
 
       {/* ---- sparring tools (M5) ---- */}
       {ready && phase === 'sparring' && (
@@ -692,25 +785,21 @@ export const BoxingSceneView = ({ onReturnToHub }: BoxingSceneViewProps) => {
 
       {/* ---- pause + audio settings ---- */}
       {(paused || showSettings) && volumes && (
-        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-[#05070b]/75 p-4" data-overlay={paused ? 'paused' : 'settings'}>
+        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-[#05070b]/75 p-4 backdrop-blur-[2px]" data-overlay={paused ? 'paused' : 'settings'}>
           {paused && <p className="text-2xl font-black uppercase tracking-[0.3em] text-white">Paused</p>}
-          <div className="w-full max-w-xs border border-white/15 bg-[#0b0f17]/95 p-3 text-[10px] text-slate-200" data-panel="audio">
-            <p className="mb-1 font-black uppercase tracking-[0.25em] text-[#d4a72c]">Audio</p>
-            {(['master', 'music', 'sfx', 'crowd'] satisfies (keyof VolumeSettings)[]).map((k) => (
-              <label key={k} className="flex items-center gap-2 py-0.5">
-                <span className="w-14 font-bold uppercase">{k === 'sfx' ? 'Effects' : k}</span>
-                <input type="range" min={0} max={1} step={0.05} value={volumes[k]} data-volume={k} onChange={(e) => changeVolumes({ [k]: Number(e.currentTarget.value) })} className="flex-1 accent-[#d4a72c]" />
-              </label>
-            ))}
-            <label className="mt-1 flex items-center gap-2">
-              <input type="checkbox" checked={volumes.muted} data-control="mute" onChange={(e) => changeVolumes({ muted: e.currentTarget.checked })} /> Mute all
-            </label>
-            <p className="mb-1 mt-2 font-black uppercase tracking-[0.25em] text-[#d4a72c]">Graphics</p>
-            <button type="button" data-control="effects" data-effects={lowFx ? 'low' : 'high'} onClick={toggleFx} className="w-full cursor-pointer border border-white/25 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-slate-200">
-              Effects: {lowFx ? 'Low (faster)' : 'High'}
-            </button>
-            {gamepad && <p className="mt-2 text-[9px] text-slate-400" data-gamepad="">Gamepad: stick move · X jab · Y cross · LB hook · RB uppercut · LT/RT guard · A weave / get up · B dodge · Start pause</p>}
-          </div>
+          <SoundMixerPanel
+            volumes={volumes}
+            onChangeVolumes={changeVolumes}
+            extraContent={
+              <>
+                <p className="mb-1 mt-2.5 font-black uppercase tracking-[0.25em] text-[#d4a72c]">Graphics</p>
+                <button type="button" data-control="effects" data-effects={lowFx ? 'low' : 'high'} onClick={toggleFx} className="w-full cursor-pointer border border-white/25 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-slate-200 hover:border-white/45">
+                  Effects: {lowFx ? 'Low (faster)' : 'High'}
+                </button>
+                {gamepad && <p className="mt-2 text-[9px] text-slate-400" data-gamepad="">Gamepad: stick move · X jab · Y cross · LB hook · RB uppercut · LT/RT guard · A weave / get up · B dodge · Start pause</p>}
+              </>
+            }
+          />
           <div className="flex gap-2">
             {paused && (
               <button type="button" onClick={togglePause} className="cursor-pointer border border-[#d4a72c] bg-[#d4a72c] px-6 py-2 text-xs font-black uppercase tracking-wider text-slate-950">
@@ -731,22 +820,22 @@ export const BoxingSceneView = ({ onReturnToHub }: BoxingSceneViewProps) => {
         </div>
       )}
       {ready && !paused && !showSettings && (
-        <button type="button" data-control="settings" onClick={() => setShowSettings(true)} className={`absolute z-40 h-8 w-8 cursor-pointer border border-white/20 bg-[#0b0f17]/90 text-sm text-slate-200 ${phase === 'select' ? 'left-[12.5rem] top-3' : 'bottom-3 right-3'}`} aria-label="Audio settings">
-          {volumes?.muted ? '🔇' : '🔊'}
+        <button type="button" data-control="settings" onClick={() => setShowSettings(true)} className={`fixed z-40 flex h-8 w-8 cursor-pointer items-center justify-center border border-white/20 bg-[#0b0f17]/90 text-slate-100 hover:border-[#d4a72c]/70 ${phase === 'select' ? 'left-[12.5rem] top-3' : 'bottom-2 right-2'}`} aria-label="Audio settings">
+          <VolumeIcon muted={volumes?.muted ?? false} />
         </button>
       )}
       {ready && fighting && !touch && (
-        <button type="button" data-control="pause" onClick={togglePause} className="absolute bottom-3 right-14 z-40 h-8 w-8 cursor-pointer border border-white/20 bg-[#0b0f17]/90 text-xs font-black text-slate-200" aria-label="Pause">
+        <button type="button" data-control="pause" onClick={togglePause} className="fixed bottom-2 right-12 z-40 h-8 w-8 cursor-pointer border border-white/20 bg-[#0b0f17]/90 text-xs font-black text-slate-200" aria-label="Pause">
           II
         </button>
       )}
 
-      {status.state === 'loading' && (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#05070b] text-xs font-bold uppercase tracking-[0.2em] text-slate-400">
-          <p className="text-[10px] tracking-[0.4em] text-[#d4a72c]">Reddit Boxing Championship</p>
-          Loading the arena...
-        </div>
-      )}
+      <EventLoadingOverlay
+        eventKind="boxing"
+        progress={status.state === 'loading' ? (status.progress ?? null) : 1}
+        stageLabel={status.state === 'loading' ? (status.stage ?? 'Loading Boxing Arena') : 'Arena Ready'}
+        visible={status.state === 'loading'}
+      />
       {status.state === 'error' && (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[#05070b] px-6 text-center">
           <p className="text-sm font-black uppercase tracking-wider text-red-400">Boxing arena could not load</p>
@@ -759,14 +848,14 @@ export const BoxingSceneView = ({ onReturnToHub }: BoxingSceneViewProps) => {
         <button
           type="button"
           onClick={onReturnToHub}
-          className="fixed bottom-3 left-3 z-50 cursor-pointer border border-white/20 bg-[#0b0f17]/90 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-300 backdrop-blur-xs transition hover:border-red-400 hover:text-white"
+          className="fixed bottom-2 left-2 z-40 cursor-pointer border border-white/20 bg-[#0b0f17]/90 px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-300 backdrop-blur-xs transition hover:border-red-400 hover:text-white"
           title="Return to Event Selection"
         >
           ← Events
         </button>
       )}
       {phase === 'sparring' && (
-        <button type="button" data-control="boxing-menu" onClick={toMenu} className="fixed bottom-3 left-24 z-50 cursor-pointer border border-white/20 bg-[#0b0f17]/90 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-300">
+        <button type="button" data-control="boxing-menu" onClick={toMenu} className="fixed bottom-2 left-[5.5rem] z-40 cursor-pointer border border-white/20 bg-[#0b0f17]/90 px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-300 hover:border-red-400">
           Boxing menu
         </button>
       )}

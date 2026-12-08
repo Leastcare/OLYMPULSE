@@ -9,7 +9,15 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-import roster_pipeline as rp
+def bind_gltf_action(rig: bpy.types.Object, action: bpy.types.Action):
+    if rig.animation_data is None:
+        rig.animation_data_create()
+    for trk in list(rig.animation_data.nla_tracks):
+        trk.mute = True
+    rig.animation_data.action = action
+    if hasattr(action, "slots") and len(action.slots) > 0:
+        obj_slot = next((s for s in action.slots if s.target_id_type == "OBJECT"), action.slots[0])
+        rig.animation_data.action_slot = obj_slot
 
 POC_ROOT = Path(r"C:\OLYMPULSE\art-source\mpfb2-poc")
 MIXAMO_ANIM_DIR = Path(r"C:\OLYMPULSE\art-source\mixamo\animations")
@@ -27,7 +35,7 @@ NEW_MIXAMO_CLIPS = [
     ("defeated", "Defeated.fbx", False, None, 0.0),
     ("salsa_dancing", "Salsa Dancing.fbx", False, 108, 0.42),
     ("happy_idle", "Happy Idle.fbx", False, None, 0.0),
-    ("falling", "Falling.fbx", True, None, 0.0),
+    ("falling", "Falling Down.fbx", False, 48, 0.28),
 ]
 
 
@@ -62,7 +70,7 @@ def retarget_fbx_onto_gltf_rig(
     fbx_arm = next(o for o in new_objs if o.type == "ARMATURE")
     fbx_action = fbx_arm.animation_data.action
     fs, fe = fbx_action.frame_range
-    f_start = int(round(fs))
+    f_start = int(round(fs)) + (7 if clip_name == "falling" else 0)
     f_end = int(round(fe))
     if max_frames is not None:
         f_end = min(f_end, f_start + max_frames - 1)
@@ -122,6 +130,23 @@ def retarget_fbx_onto_gltf_rig(
 
     l_toe_pb = rig.pose.bones.get("mixamorig:LeftToeBase")
     r_toe_pb = rig.pose.bones.get("mixamorig:RightToeBase")
+    fall_ground_bones = [
+        rig.pose.bones.get(n)
+        for n in (
+            "mixamorig:Hips",
+            "mixamorig:Head",
+            "mixamorig:LeftHand",
+            "mixamorig:RightHand",
+            "mixamorig:LeftForeArm",
+            "mixamorig:RightForeArm",
+            "mixamorig:LeftLeg",
+            "mixamorig:RightLeg",
+            "mixamorig:LeftFoot",
+            "mixamorig:RightFoot",
+            "mixamorig:LeftToeBase",
+            "mixamorig:RightToeBase",
+        )
+    ]
 
     # For truncated celebration clips like Salsa Dancing, keep lateral displacement inside lane & window ends smoothly to (0,0)
     total_span = max(1, f_end - f_start)
@@ -137,11 +162,15 @@ def retarget_fbx_onto_gltf_rig(
             delta_x = (fbx_hips_pos.x - fbx_hips_f0.x) * hips_scale
             delta_y = (fbx_hips_pos.y - fbx_hips_f0.y) * hips_scale
             if clamp_lane_half_width > 0.0:
-                u = (f - f_start) / total_span
-                # Taper horizontal offset smoothly to 0 in final 20% so crossfading back to center idle has zero slide
-                end_window = 1.0 if u <= 0.78 else max(0.0, math.cos(((u - 0.78) / 0.22) * math.pi * 0.5))
-                delta_x = max(-clamp_lane_half_width, min(clamp_lane_half_width, delta_x)) * end_window
-                delta_y = max(-clamp_lane_half_width, min(clamp_lane_half_width, delta_y)) * end_window
+                if clip_name == "falling":
+                    delta_x = max(-clamp_lane_half_width, min(clamp_lane_half_width, delta_x))
+                    delta_y = max(-0.2, min(0.75, delta_y))
+                else:
+                    u = (f - f_start) / total_span
+                    # Taper horizontal offset smoothly to 0 in final 20% so crossfading back to center idle has zero slide
+                    end_window = 1.0 if u <= 0.78 else max(0.0, math.cos(((u - 0.78) / 0.22) * math.pi * 0.5))
+                    delta_x = max(-clamp_lane_half_width, min(clamp_lane_half_width, delta_x)) * end_window
+                    delta_y = max(-clamp_lane_half_width, min(clamp_lane_half_width, delta_y)) * end_window
 
         desired_hips_world_pos = mpfb_hips_rest_pos + Vector((delta_x, delta_y, delta_z))
         hips_rest_inv = hips_pb.bone.matrix_local.inverted()
@@ -173,11 +202,17 @@ def retarget_fbx_onto_gltf_rig(
             pb.rotation_quaternion = local_rot_m.to_quaternion()
 
         bpy.context.view_layer.update()
-        min_toe_z = min((rig.matrix_world @ b.head).z for b in (l_toe_pb, r_toe_pb) if b)
-        if min_toe_z < 0.028:
-            lift = 0.028 - min_toe_z
-            desired_hips_world_pos.z += lift
-            hips_pb.location = hips_rest_inv @ (rig.matrix_world.inverted() @ desired_hips_world_pos)
+        if clip_name == "falling":
+            min_body_z = min((rig.matrix_world @ b.head).z for b in fall_ground_bones if b)
+            if min_body_z < 0.04:
+                desired_hips_world_pos.z += 0.04 - min_body_z
+                hips_pb.location = hips_rest_inv @ (rig.matrix_world.inverted() @ desired_hips_world_pos)
+        else:
+            min_toe_z = min((rig.matrix_world @ b.head).z for b in (l_toe_pb, r_toe_pb) if b)
+            if min_toe_z < 0.028:
+                lift = 0.028 - min_toe_z
+                desired_hips_world_pos.z += lift
+                hips_pb.location = hips_rest_inv @ (rig.matrix_world.inverted() @ desired_hips_world_pos)
 
         out_frame = f - f_start + 1
         hips_pb.keyframe_insert(data_path="location", frame=out_frame)
@@ -236,7 +271,7 @@ def build_shared_anims_v4():
         rig.animation_data_create()
     all_actions = sorted(bpy.data.actions, key=lambda a: a.name)
     for act in all_actions:
-        rp.bind_gltf_action(rig, act)
+        bind_gltf_action(rig, act)
         tr = rig.animation_data.nla_tracks.new()
         tr.name = act.name
         strip = tr.strips.new(act.name, int(round(act.frame_range[0])), act)
@@ -315,7 +350,7 @@ def render_new_clips_preview():
         added = [o for o in bpy.data.objects if o not in before]
         arm = next(o for o in added if o.type == "ARMATURE")
         arm.location = (lx, 0.0, 0.0)
-        rp.bind_gltf_action(arm, actions[clip_key])
+        bind_gltf_action(arm, actions[clip_key])
         bpy.context.scene.frame_set(frame)
 
     bpy.context.view_layer.update()

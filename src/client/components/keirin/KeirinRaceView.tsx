@@ -1,18 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useKeirinEngine } from '../../hooks/useKeirinEngine';
+import { useLeaderboardSubmit } from '../../hooks/useLeaderboardSubmit';
 import { useViewportLayout } from '../../hooks/viewportLayout';
 import { KEIRIN_CONFIG } from '../../keirin/config';
 import { KeirinSceneController } from '../../keirin/KeirinSceneController';
+import { normalizeSportDifficulty } from '../../../shared/leaderboard';
+import type { LeaderboardDifficulty } from '../../../shared/leaderboard';
 import { isWebGLAvailable } from '../../three/webglSupport';
+import { EventLoadingOverlay } from '../EventLoadingOverlay';
 import { KeirinHudOverlay } from './KeirinHudOverlay';
 import { KeirinResultsCard } from './KeirinResultsCard';
 import { KeirinSetupCard } from './KeirinSetupCard';
 
 type KeirinRaceViewProps = {
   onReturnToHub: () => void;
+  onOpenLeaderboard?: (difficulty: LeaderboardDifficulty) => void;
 };
 
-export const KeirinRaceView = ({ onReturnToHub }: KeirinRaceViewProps) => {
+export const KeirinRaceView = ({
+  onReturnToHub,
+  onOpenLeaderboard,
+}: KeirinRaceViewProps) => {
   const {
     hud,
     selectedDifficultyId,
@@ -20,8 +28,6 @@ export const KeirinRaceView = ({ onReturnToHub }: KeirinRaceViewProps) => {
     selectedRiderId,
     selectRider,
     raceStateRef,
-    soundEnabled,
-    toggleSound,
     touchSteerValue,
     startRace,
     skipIntro,
@@ -46,6 +52,17 @@ export const KeirinRaceView = ({ onReturnToHub }: KeirinRaceViewProps) => {
   const [peekTrackOnResults, setPeekTrackOnResults] = useState(false);
   const [skipCelebrationWait, setSkipCelebrationWait] = useState(false);
   const [celebrationDelayElapsed, setCelebrationDelayElapsed] = useState(false);
+  const [assetsReady, setAssetsReady] = useState(() => fallbackReason !== null);
+  const [hideLoader, setHideLoader] = useState(() => fallbackReason !== null);
+  const [loadProgress, setLoadProgress] = useState(0);
+  const [loadLabel, setLoadLabel] = useState('Initializing Velodrome...');
+  const [runNonce, setRunNonce] = useState(1);
+  const {
+    saveState,
+    submit: submitRecord,
+    retry: retrySave,
+    reset: resetSaveState,
+  } = useLeaderboardSubmit();
 
   const handleFallback = useCallback((reason: string) => {
     setFallbackReason(reason);
@@ -55,35 +72,80 @@ export const KeirinRaceView = ({ onReturnToHub }: KeirinRaceViewProps) => {
     if (hud.status !== 'finished') {
       return;
     }
+    const playerStanding = hud.standings.find((s) => s.isPlayer);
+    if (playerStanding && playerStanding.finishTimeMs !== null) {
+      const rank = playerStanding.finishRank ?? playerStanding.liveRank;
+      const diff = normalizeSportDifficulty(hud.difficultyId) ?? 'medium';
+      submitRecord({
+        sport: 'keirin',
+        difficulty: diff,
+        submissionId: `keirin-${runNonce}-${Math.round(playerStanding.finishTimeMs)}-${rank}-${selectedRiderId}`,
+        finishTimeMs: Math.round(playerStanding.finishTimeMs),
+        rank,
+        riderName: playerStanding.displayName,
+        peakSpeedKmh: Math.round(playerStanding.speedKmh),
+      });
+    }
     const timer = window.setTimeout(() => {
       setCelebrationDelayElapsed(true);
     }, 3000);
     return () => {
       window.clearTimeout(timer);
     };
-  }, [hud.status]);
+  }, [
+    hud.status,
+    hud.standings,
+    hud.difficultyId,
+    selectedRiderId,
+    runNonce,
+    submitRecord,
+  ]);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container || fallbackReason !== null) return;
 
+    let active = true;
+    let fadeTimer = 0;
     let controller: KeirinSceneController | null = null;
     try {
       controller = new KeirinSceneController({
         container,
         getRaceState: () => raceStateRef.current,
+        onLoadProgress: (fraction, label) => {
+          if (active) {
+            setLoadProgress(fraction);
+            setLoadLabel(label);
+          }
+        },
+        onAssetsReady: () => {
+          if (active) {
+            setLoadProgress(1);
+            setLoadLabel('Velodrome Ready');
+            setAssetsReady(true);
+            fadeTimer = window.setTimeout(() => {
+              if (active) setHideLoader(true);
+            }, 320);
+          }
+        },
         onFallbackTo2D: handleFallback,
       });
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Velodrome WebGL initialization failed';
       queueMicrotask(() => {
-        handleFallback(msg);
+        if (active) {
+          setAssetsReady(true);
+          setHideLoader(true);
+          handleFallback(msg);
+        }
       });
       return;
     }
 
     return () => {
+      active = false;
+      window.clearTimeout(fadeTimer);
       controller?.dispose();
     };
   }, [fallbackReason, handleFallback, raceStateRef]);
@@ -177,15 +239,22 @@ export const KeirinRaceView = ({ onReturnToHub }: KeirinRaceViewProps) => {
         )}
       </section>
 
+      {!hideLoader && fallbackReason === null && (
+        <EventLoadingOverlay
+          eventKind="keirin"
+          progress={loadProgress}
+          stageLabel={loadLabel}
+          visible={!assetsReady}
+        />
+      )}
+
       {/* Active Race & Pause Broadcast HUD */}
       {isActive && (
         <KeirinHudOverlay
           hud={hud}
           isMobileLayout={isMobileLayout}
           isPortrait={isPortrait}
-          soundEnabled={soundEnabled}
           touchSteerValue={touchSteerValue}
-          onToggleSound={toggleSound}
           onTogglePause={togglePause}
           onSkipIntro={skipIntro}
           onResetToSetup={resetToSetup}
@@ -211,8 +280,18 @@ export const KeirinRaceView = ({ onReturnToHub }: KeirinRaceViewProps) => {
                 setPeekTrackOnResults(false);
                 setSkipCelebrationWait(false);
                 setCelebrationDelayElapsed(false);
+                setRunNonce((n) => n + 1);
+                resetSaveState();
                 startRace(false);
               }}
+              onOpenLeaderboard={
+                onOpenLeaderboard
+                  ? () =>
+                      onOpenLeaderboard(
+                        normalizeSportDifficulty(selectedDifficultyId) ?? 'medium'
+                      )
+                  : undefined
+              }
               onReturnToHub={onReturnToHub}
             />
           </div>
@@ -267,16 +346,29 @@ export const KeirinRaceView = ({ onReturnToHub }: KeirinRaceViewProps) => {
             </div>
             <KeirinResultsCard
               hud={hud}
+              saveState={saveState}
+              onRetrySave={retrySave}
+              onOpenLeaderboard={
+                onOpenLeaderboard
+                  ? () =>
+                      onOpenLeaderboard(
+                        normalizeSportDifficulty(hud.difficultyId) ?? 'medium'
+                      )
+                  : undefined
+              }
               onRaceAgain={() => {
                 setPeekTrackOnResults(false);
                 setSkipCelebrationWait(false);
                 setCelebrationDelayElapsed(false);
+                setRunNonce((n) => n + 1);
+                resetSaveState();
                 startRace(true);
               }}
               onChangeSetup={() => {
                 setPeekTrackOnResults(false);
                 setSkipCelebrationWait(false);
                 setCelebrationDelayElapsed(false);
+                resetSaveState();
                 resetToSetup();
               }}
               onReturnToHub={onReturnToHub}

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AISLE_HALF, ARENA, ROW_DEPTH, ROW_RISE, STAND_INNER, STAND_ROWS } from './arenaLayout.ts';
 import { disposeObject } from './disposeObject.ts';
+import { stampEmblemOnTexture } from '../three/brandCanvas.ts';
 
 /**
  * M7 championship arena, all code-built (no downloads): tiered stands on four sides with aisles to the red
@@ -341,6 +342,7 @@ export const buildBoxingArena = (shadows: boolean, lowPower = false): BoxingAren
 
   // ---- jumbotron ----
   let boardTex = canvasTexture(1024, 384, (g) => drawBoard(g, 1024, 384, boardTop, boardBottom));
+  stampEmblemOnTexture(boardTex, 32, 84, 196);
   textures.push(boardTex);
   const jumboMat = new THREE.MeshBasicMaterial({ map: boardTex });
   const jumbo = new THREE.Group();
@@ -468,6 +470,7 @@ export const buildBoxingArena = (shadows: boolean, lowPower = false): BoxingAren
     boardTop = top;
     boardBottom = bottom;
     const next = canvasTexture(1024, 384, (g) => drawBoard(g, 1024, 384, top, bottom));
+    stampEmblemOnTexture(next, 32, 84, 196);
     jumboMat.map = next;
     jumboMat.needsUpdate = true;
     boardTex.dispose();
