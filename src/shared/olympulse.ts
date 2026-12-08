@@ -7,7 +7,7 @@ export type DifficultyDisplayName =
 
 export type DifficultySubtitle = 'Easy' | 'Intermediate' | 'Hard';
 
-export type EventId = 'sprint-100m' | 'keirin';
+export type EventId = 'sprint-100m' | 'keirin' | 'pistol-25m';
 
 export type RaceStatus = 'idle' | 'countdown' | 'running' | 'finished';
 

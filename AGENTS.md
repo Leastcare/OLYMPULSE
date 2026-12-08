@@ -58,3 +58,13 @@ You are writing a Devvit web application that will be executed on Reddit.com.
   - `**Project context updated:** Yes/No` (listing which sections were updated if Yes, or why if No).
 
 Docs: https://developers.reddit.com/docs/llms.txt.
+
+## Handoff and Repository Rules (added 2026-12-08)
+
+- **Read `OLYMPULSE_MASTER_CONTEXT.md` first.** It is the complete handoff: history, architecture, bugs and lessons, asset licensing, commands. Then read this file and the report for the area you will change. Verify every status against the code; documents can be out of date.
+- **Keep both documents current:** append task records to `OLYMPULSE_PROJECT_CONTEXT.md` (end of section 13, append-only history) and update `OLYMPULSE_MASTER_CONTEXT.md` when architecture, status, known issues or assets change.
+- **Do not modify other games** (100m Dash, Keirin, pistol scoring, the hub, `src/shared`) unless asked. `MULTIPLAYER_HANDOFF.md` stays unchanged.
+- **Git:** never force-push or rewrite remote history. Never commit secrets, raw Mixamo files, `art-source/` bulk assets, QA output, browser profiles, `node_modules` or `dist`. Only the paths re-included in `.gitignore` belong in Git.
+- **Assets:** after replacing a GLB or audio file, bump the `?v=` version in `src/client/boxing/boxingAssets.ts` / `boxingAudio.ts` and record the licence in `BOXING_M7_ASSET_MANIFEST.md`.
+- **Never deploy or playtest on Reddit** (`npm run dev`, `deploy`, `launch`) without explicit user permission.
+- **Tests:** run `npm run test:unit`, `npm run test:types`, `npm run lint` and `npm run build` after every production change; for boxing also the browser harnesses in `art-source/boxing/scripts/` (see the master context, section 9.3). Never report results you did not observe.

@@ -1,0 +1,36 @@
+{
+ "fps": 24,
+ "source": "boxer-rigged.glb embedded actions",
+ "clips": {
+  "run": {
+   "frames": [
+    0.0,
+    15.0
+   ],
+   "removed_travel": {
+    "0": 0.0258,
+    "1": -0.0078,
+    "2": -0.5179
+   },
+   "duration_s": 0.625,
+   "travel_m": 0.0052,
+   "speed_mps": 0.0083,
+   "stance_foot_speed_mps": 3.4806
+  },
+  "walk": {
+   "frames": [
+    0.0,
+    24.0
+   ],
+   "removed_travel": {
+    "0": -0.4017,
+    "1": -1.3418,
+    "2": 0.7884
+   },
+   "duration_s": 1.0,
+   "travel_m": 0.0134,
+   "speed_mps": 0.0134,
+   "stance_foot_speed_mps": 1.4672
+  }
+ }
+}

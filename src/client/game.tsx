@@ -16,7 +16,20 @@ const LazyKeirinRaceView = lazy(() =>
   }))
 );
 
-type ActiveScreen = 'hub' | EventId;
+const LazyPistolRaceView = lazy(() =>
+  import('./components/pistol/PistolRaceView').then((mod) => ({
+    default: mod.PistolRaceView,
+  }))
+);
+
+const LazyBoxingSceneView = lazy(() =>
+  import('./components/boxing/BoxingSceneView').then((mod) => ({
+    default: mod.BoxingSceneView,
+  }))
+);
+
+// 'boxing' is client-only for now (M1 scene preview); not added to the shared EventId used by the server.
+type ActiveScreen = 'hub' | EventId | 'boxing';
 
 export const App = () => {
   const [screen, setScreen] = useState<ActiveScreen>('hub');
@@ -59,6 +72,34 @@ export const App = () => {
     );
   }
 
+  if (screen === 'pistol-25m') {
+    return (
+      <Suspense
+        fallback={
+          <div className="flex h-[100dvh] w-full items-center justify-center bg-[#080b10] text-xs font-bold uppercase tracking-[0.2em] text-slate-400">
+            Loading Shooting Range...
+          </div>
+        }
+      >
+        <LazyPistolRaceView onReturnToHub={() => setScreen('hub')} />
+      </Suspense>
+    );
+  }
+
+  if (screen === 'boxing') {
+    return (
+      <Suspense
+        fallback={
+          <div className="flex h-[100dvh] w-full items-center justify-center bg-[#05070b] text-xs font-bold uppercase tracking-[0.2em] text-slate-400">
+            Loading Boxing Arena...
+          </div>
+        }
+      >
+        <LazyBoxingSceneView onReturnToHub={() => setScreen('hub')} />
+      </Suspense>
+    );
+  }
+
   return (
     <div className="relative flex min-h-[100dvh] w-full flex-col justify-center overflow-y-auto bg-[#080b10] px-4 py-6 text-[#f5f7fa] select-none sm:px-6">
       <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#d4a72c] via-orange-500 to-[#d4a72c]" />
@@ -79,7 +120,7 @@ export const App = () => {
             </div>
           </div>
           <span className="border border-white/15 bg-[#10151e] px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-slate-300">
-            2 Playable Events
+            3 Playable Events
           </span>
         </header>
 
@@ -140,6 +181,66 @@ export const App = () => {
             </div>
             <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3 text-xs font-black uppercase tracking-wider text-cyan-300 group-hover:text-cyan-200">
               <span>Enter Velodrome</span>
+              <span>→</span>
+            </div>
+          </button>
+
+          {/* Event 3: 25m Rapid-Fire Pistol */}
+          <button
+            type="button"
+            onClick={() => setScreen('pistol-25m')}
+            className="group flex cursor-pointer flex-col justify-between border border-white/15 bg-[#10151e] p-5 text-left transition hover:border-[#d4a72c]"
+          >
+            <div>
+              <div className="mb-3 h-1 w-full bg-[#d4a72c]" />
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-black uppercase tracking-[0.2em] text-[#e5b842]">
+                  Shooting • Event 03
+                </span>
+                <span className="bg-[#171e2b] px-2 py-0.5 font-mono text-[10px] font-bold text-[#e5b842]">
+                  5 TARGETS • 8s
+                </span>
+              </div>
+              <h2 className="mt-2 text-lg font-black uppercase tracking-tight text-white">
+                25m Rapid-Fire Pistol
+              </h2>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                Steady your aim and shoot five targets, right to left, before
+                the series clock runs out.
+              </p>
+            </div>
+            <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3 text-xs font-black uppercase tracking-wider text-[#e5b842] group-hover:text-[#f3cd6b]">
+              <span>Enter Range</span>
+              <span>→</span>
+            </div>
+          </button>
+
+          {/* Event 4: Boxing (M1 scene preview, no gameplay yet) */}
+          <button
+            type="button"
+            data-event="boxing"
+            onClick={() => setScreen('boxing')}
+            className="group flex cursor-pointer flex-col justify-between border border-white/15 bg-[#10151e] p-5 text-left transition hover:border-red-400"
+          >
+            <div>
+              <div className="mb-3 h-1 w-full bg-gradient-to-r from-red-500 to-blue-500" />
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-black uppercase tracking-[0.2em] text-red-400">
+                  Combat • Event 04
+                </span>
+                <span className="bg-[#171e2b] px-2 py-0.5 font-mono text-[10px] font-bold text-[#e5b842]">
+                  PREVIEW
+                </span>
+              </div>
+              <h2 className="mt-2 text-lg font-black uppercase tracking-tight text-white">
+                Boxing Championship
+              </h2>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                Red corner vs blue corner. Arena preview: gameplay arrives in the next milestone.
+              </p>
+            </div>
+            <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3 text-xs font-black uppercase tracking-wider text-red-400 group-hover:text-red-300">
+              <span>Enter Arena</span>
               <span>→</span>
             </div>
           </button>

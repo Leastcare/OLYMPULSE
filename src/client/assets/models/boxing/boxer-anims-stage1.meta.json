@@ -1,0 +1,486 @@
+{
+ "fps": 30,
+ "skeleton": "boxer 24-bone (red and blue share names, hierarchy, rest)",
+ "hip_scale_k": 1.0612,
+ "retarget": "world delta with direction-aligned rest, baked 30 fps",
+ "clips": {
+  "idle": {
+   "sources": [
+    {
+     "file": "A_professional_boxer_stands_in_a_realistic_orthodox_boxing_stance_feet_shoulder-.fbx",
+     "source_frames": [
+      1,
+      150
+     ],
+     "count": 150
+    }
+   ],
+   "frames": 150,
+   "duration_s": 4.9667,
+   "loop": true,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "retreat": {
+   "sources": [
+    {
+     "file": "A_professional_boxer_moves_backward_using_realistic_boxing_retreat_footwork_whil.fbx",
+     "source_frames": [
+      1,
+      150
+     ],
+     "count": 150
+    }
+   ],
+   "frames": 150,
+   "duration_s": 4.9667,
+   "loop": true,
+   "root": {
+    "mode": "inplace_smooth",
+    "removed_travel_xy_m": [
+     2.8988,
+     7.1053
+    ],
+    "removed_speed_mps": 1.5451,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "advance": {
+   "sources": [
+    {
+     "file": "A_professional_boxer_moves_backward_using_realistic_boxing_retreat_footwork_whil.fbx",
+     "source_frames": [
+      1,
+      150
+     ],
+     "count": 150
+    }
+   ],
+   "frames": 150,
+   "duration_s": 4.9667,
+   "loop": true,
+   "root": {
+    "mode": "inplace_smooth",
+    "removed_travel_xy_m": [
+     -2.8988,
+     -7.1053
+    ],
+    "removed_speed_mps": 1.5451,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   },
+   "derived": "retreat reversed in time (experimental)"
+  },
+  "step_left": {
+   "sources": [
+    {
+     "file": "Dodge_-_side_step_left.fbx",
+     "source_frames": [
+      16,
+      67
+     ],
+     "count": 52
+    }
+   ],
+   "frames": 52,
+   "duration_s": 1.7,
+   "loop": false,
+   "root": {
+    "mode": "inplace_linear",
+    "removed_travel_xy_m": [
+     0.13,
+     -0.2205
+    ],
+    "removed_speed_mps": 0.1506,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "step_right": {
+   "sources": [
+    {
+     "file": "Dodge_-_side_step_right.fbx",
+     "source_frames": [
+      13,
+      57
+     ],
+     "count": 45
+    }
+   ],
+   "frames": 45,
+   "duration_s": 1.4667,
+   "loop": false,
+   "root": {
+    "mode": "inplace_linear",
+    "removed_travel_xy_m": [
+     -0.1327,
+     0.236
+    ],
+    "removed_speed_mps": 0.1846,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "jab": {
+   "sources": [
+    {
+     "file": "Punch_-_jab_left_2.fbx",
+     "source_frames": [
+      1,
+      25
+     ],
+     "count": 25
+    }
+   ],
+   "frames": 25,
+   "duration_s": 0.8,
+   "loop": false,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "aim_deg": -5.0,
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "cross": {
+   "sources": [
+    {
+     "file": "Punch_-_cross_right_2.fbx",
+     "source_frames": [
+      1,
+      29
+     ],
+     "count": 29
+    }
+   ],
+   "frames": 29,
+   "duration_s": 0.9333,
+   "loop": false,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "aim_deg": -6.0,
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "hook": {
+   "sources": [
+    {
+     "file": "Punch_-_hook_left.fbx",
+     "source_frames": [
+      14,
+      81
+     ],
+     "count": 68,
+     "auto_trim_index": [
+      13,
+      81
+     ]
+    }
+   ],
+   "frames": 68,
+   "duration_s": 2.2333,
+   "loop": false,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "yaw_deg": -67.0,
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "uppercut": {
+   "sources": [
+    {
+     "file": "Punch_-_uppercut_right.fbx",
+     "source_frames": [
+      2,
+      73
+     ],
+     "count": 72,
+     "auto_trim_index": [
+      1,
+      73
+     ]
+    }
+   ],
+   "frames": 72,
+   "duration_s": 2.3667,
+   "loop": false,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "guard_enter": {
+   "sources": [
+    {
+     "file": "Block_-_both_arms_high.fbx",
+     "source_frames": [
+      11,
+      21
+     ],
+     "count": 11
+    }
+   ],
+   "frames": 11,
+   "duration_s": 0.3333,
+   "loop": false,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "guard_hold": {
+   "sources": [
+    {
+     "file": "Block_-_both_arms_high.fbx",
+     "source_frames": [
+      21,
+      36
+     ],
+     "count": 16
+    }
+   ],
+   "frames": 16,
+   "duration_s": 0.5,
+   "loop": true,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "guard_exit": {
+   "sources": [
+    {
+     "file": "Block_-_both_arms_high.fbx",
+     "source_frames": [
+      36,
+      53
+     ],
+     "count": 18
+    }
+   ],
+   "frames": 18,
+   "duration_s": 0.5667,
+   "loop": false,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "dodge_left": {
+   "sources": [
+    {
+     "file": "Dodge_-_left.fbx",
+     "source_frames": [
+      16,
+      56
+     ],
+     "count": 41
+    }
+   ],
+   "frames": 41,
+   "duration_s": 1.3333,
+   "loop": false,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "dodge_right": {
+   "sources": [
+    {
+     "file": "Dodge_-_right.fbx",
+     "source_frames": [
+      16,
+      59
+     ],
+     "count": 44
+    }
+   ],
+   "frames": 44,
+   "duration_s": 1.4333,
+   "loop": false,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "weave_left": {
+   "sources": [
+    {
+     "file": "Dodge_-_duck_left.fbx",
+     "source_frames": [
+      21,
+      56
+     ],
+     "count": 36
+    }
+   ],
+   "frames": 36,
+   "duration_s": 1.1667,
+   "loop": false,
+   "root": {
+    "mode": "inplace_linear",
+    "removed_travel_xy_m": [
+     0.1291,
+     -0.2259
+    ],
+    "removed_speed_mps": 0.223,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "weave_right": {
+   "sources": [
+    {
+     "file": "Dodge_-_duck_left.fbx",
+     "source_frames": [
+      21,
+      56
+     ],
+     "count": 36
+    }
+   ],
+   "derived": "mirror of weave_left (X reflected, L/R swapped)",
+   "frames": 36,
+   "duration_s": 1.1667,
+   "loop": false,
+   "root": {
+    "mode": "inplace_linear",
+    "removed_travel_xy_m": [
+     -0.1291,
+     -0.2259
+    ],
+    "removed_speed_mps": 0.223
+   }
+  },
+  "hit_head": {
+   "sources": [
+    {
+     "file": "HIT_.fbx",
+     "source_frames": [
+      23,
+      71
+     ],
+     "count": 49
+    }
+   ],
+   "frames": 49,
+   "duration_s": 1.6,
+   "loop": false,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "exhausted": {
+   "sources": [
+    {
+     "file": "exhausted.fbx",
+     "source_frames": [
+      61,
+      150
+     ],
+     "count": 90
+    }
+   ],
+   "frames": 90,
+   "duration_s": 2.9667,
+   "loop": true,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  }
+ }
+}

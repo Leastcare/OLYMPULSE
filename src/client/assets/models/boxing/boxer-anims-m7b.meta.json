@@ -1,0 +1,227 @@
+{
+ "fps": 30,
+ "skeleton": "boxer 24-bone (red and blue share names, hierarchy, rest)",
+ "hip_scale_k": 1.0612,
+ "retarget": "world delta with direction-aligned rest, baked 30 fps",
+ "clips": {
+  "uppercut_v2": {
+   "sources": [
+    {
+     "file": "Punch_-_uppercut_right.fbx",
+     "rig": "kinemiq",
+     "source_frames": [
+      2,
+      73
+     ],
+     "count": 72,
+     "auto_trim_index": [
+      1,
+      73
+     ]
+    }
+   ],
+   "frames": 72,
+   "duration_s": 2.3667,
+   "loop": false,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "twist": {
+      "deg": 42.0,
+      "pitch": 6.0,
+      "ramp": [
+       7,
+       17,
+       25,
+       42
+      ]
+     },
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "hook_v2": {
+   "sources": [
+    {
+     "file": "Punch_-_hook_left.fbx",
+     "rig": "kinemiq",
+     "source_frames": [
+      14,
+      81
+     ],
+     "count": 68,
+     "auto_trim_index": [
+      13,
+      81
+     ]
+    }
+   ],
+   "frames": 68,
+   "duration_s": 2.2333,
+   "loop": false,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "yaw_deg": -67.0,
+     "aim_deg": -11.0,
+     "twist": {
+      "deg": 25.0,
+      "pitch": 6.0,
+      "ramp": [
+       6,
+       13,
+       18,
+       28
+      ]
+     },
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "victory_marcus": {
+   "sources": [
+    {
+     "file": "Victory.fbx",
+     "rig": "mixamo",
+     "source_frames": [
+      31,
+      180
+     ],
+     "count": 150
+    }
+   ],
+   "frames": 150,
+   "duration_s": 4.9667,
+   "loop": true,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "victory_santa": {
+   "sources": [
+    {
+     "file": "Swing Dancing.fbx",
+     "rig": "mixamo",
+     "source_frames": [
+      1,
+      157
+     ],
+     "count": 157
+    }
+   ],
+   "frames": 157,
+   "duration_s": 5.2,
+   "loop": true,
+   "root": {
+    "mode": "inplace_linear",
+    "removed_travel_xy_m": [
+     0.0,
+     -0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "happy_idle": {
+   "sources": [
+    {
+     "file": "Happy Idle.fbx",
+     "rig": "mixamo",
+     "source_frames": [
+      1,
+      89
+     ],
+     "count": 89
+    }
+   ],
+   "frames": 89,
+   "duration_s": 2.9333,
+   "loop": true,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "defeated": {
+   "sources": [
+    {
+     "file": "Defeated.fbx",
+     "rig": "mixamo",
+     "source_frames": [
+      1,
+      203
+     ],
+     "count": 203
+    }
+   ],
+   "frames": 203,
+   "duration_s": 6.7333,
+   "loop": false,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "sad_idle": {
+   "sources": [
+    {
+     "file": "Sad Idle.fbx",
+     "rig": "mixamo",
+     "source_frames": [
+      1,
+      81
+     ],
+     "count": 81
+    }
+   ],
+   "frames": 81,
+   "duration_s": 2.6667,
+   "loop": true,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  }
+ }
+}

@@ -2,4 +2,31 @@ node_modules
 .DS_Store
 dist
 .env
-art-source/
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+
+# art-source/: local source assets stay OUT of Git (about 4.3 GB: raw Mixamo FBX that may not be
+# redistributed, user-supplied source models with unconfirmed ownership, KinemIQ FBX, MakeHuman packs,
+# QA screenshots and headless-browser profiles). Only the small build / test scripts and the licence
+# evidence are tracked. See OLYMPULSE_MASTER_CONTEXT.md section 8.
+art-source/**
+!art-source/
+!art-source/boxing/
+!art-source/boxing/README.md
+!art-source/boxing/scripts/
+!art-source/boxing/scripts/**
+!art-source/boxing/work/
+!art-source/boxing/work/*.py
+!art-source/boxing/source/
+!art-source/boxing/source/06_AUDIO_ASSETS/
+!art-source/boxing/source/06_AUDIO_ASSETS/AUDIO_ASSET_MANIFEST.md
+!art-source/pistol-gfx/
+!art-source/pistol-gfx/*.py
+!art-source/mpfb2-poc/
+!art-source/mpfb2-poc/scripts/
+!art-source/mpfb2-poc/scripts/**
+# keep Python caches out even inside the re-included script folders
+**/__pycache__/
+*.pyc

@@ -1,0 +1,268 @@
+{
+ "fps": 30,
+ "skeleton": "boxer 24-bone (red and blue share names, hierarchy, rest)",
+ "hip_scale_k": 1.0612,
+ "retarget": "world delta with direction-aligned rest, baked 30 fps",
+ "clips": {
+  "taunt": {
+   "sources": [
+    {
+     "file": "A_confident_professional_boxer_stands_in_a_fighting_stance_and_playfully_taunts_.fbx",
+     "source_frames": [
+      1,
+      150
+     ],
+     "count": 150
+    }
+   ],
+   "frames": 150,
+   "duration_s": 4.9667,
+   "loop": true,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "celebrate": {
+   "sources": [
+    {
+     "file": "celeb.fbx",
+     "source_frames": [
+      1,
+      150
+     ],
+     "count": 150
+    }
+   ],
+   "frames": 150,
+   "duration_s": 4.9667,
+   "loop": true,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "knockdown": {
+   "sources": [
+    {
+     "file": "knocked_down_during_a.fbx",
+     "source_frames": [
+      1,
+      150
+     ],
+     "count": 150
+    }
+   ],
+   "frames": 150,
+   "duration_s": 4.9667,
+   "loop": false,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "ko_fall": {
+   "sources": [
+    {
+     "file": "A_professional_boxer_receives_a_decisive_knockout_punch_and_loses_balance_The_kn.fbx",
+     "source_frames": [
+      1,
+      150
+     ],
+     "count": 150
+    }
+   ],
+   "frames": 150,
+   "duration_s": 4.9667,
+   "loop": false,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "get_up": {
+   "sources": [
+    {
+     "file": "A_knocked-down_professional_boxer_slowly_rolls_onto_one_side_places_both_gloved_.fbx",
+     "source_frames": [
+      1,
+      150
+     ],
+     "count": 150
+    }
+   ],
+   "frames": 150,
+   "duration_s": 4.9667,
+   "loop": false,
+   "root": {
+    "mode": "inplace_linear",
+    "removed_travel_xy_m": [
+     -0.0691,
+     2.6969
+    ],
+    "removed_speed_mps": 0.5432,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "unsteady": {
+   "sources": [
+    {
+     "file": "A_professional_boxer_who_has_just_recovered_from_a_knockdown_stands_unsteadily_i.fbx",
+     "source_frames": [
+      1,
+      150
+     ],
+     "count": 150
+    }
+   ],
+   "frames": 150,
+   "duration_s": 4.9667,
+   "loop": true,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "warmup": {
+   "sources": [
+    {
+     "file": "Idle_-_warm_up.fbx",
+     "source_frames": [
+      1,
+      259
+     ],
+     "count": 259
+    }
+   ],
+   "frames": 259,
+   "duration_s": 8.6,
+   "loop": true,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "jog": {
+   "sources": [
+    {
+     "file": "Run_-_jog_forwards.fbx",
+     "source_frames": [
+      1,
+      27
+     ],
+     "count": 27
+    }
+   ],
+   "frames": 27,
+   "duration_s": 0.8667,
+   "loop": true,
+   "root": {
+    "mode": "inplace_linear",
+    "removed_travel_xy_m": [
+     0.0501,
+     -5.2169
+    ],
+    "removed_speed_mps": 6.0198,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "crouch": {
+   "sources": [
+    {
+     "file": "Idle_-_crouching.fbx",
+     "source_frames": [
+      1,
+      89
+     ],
+     "count": 89
+    }
+   ],
+   "frames": 89,
+   "duration_s": 2.9333,
+   "loop": true,
+   "root": {
+    "mode": "keep",
+    "removed_travel_xy_m": [
+     0.0,
+     0.0
+    ],
+    "removed_speed_mps": 0.0,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  },
+  "ref_separate": {
+   "sources": [
+    {
+     "file": "A_professional_boxing_referee_intervenes_to_separate_two_exhausted_boxers_after_.fbx",
+     "source_frames": [
+      1,
+      150
+     ],
+     "count": 150
+    }
+   ],
+   "frames": 150,
+   "duration_s": 4.9667,
+   "loop": false,
+   "root": {
+    "mode": "inplace_linear",
+    "removed_travel_xy_m": [
+     0.001,
+     0.0283
+    ],
+    "removed_speed_mps": 0.0057,
+    "corrections": {
+     "guard_deg": 18.0
+    }
+   }
+  }
+ }
+}
