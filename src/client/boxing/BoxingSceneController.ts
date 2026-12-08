@@ -8,7 +8,7 @@ import { BoxerCondition, DEFAULT_COMBAT, approachesZone, computeDamage, contactQ
 import type { CombatConfig, HitEvent, HitZone, ReactionState, Vec3 } from './boxingCombat.ts';
 import type { AttackPhase, Hand, PunchType } from './boxerAttack.ts';
 import { BoxerMovement } from './boxerMovement.ts';
-import type { BoxerInput } from './boxerMovement.ts';
+import type { BoxerInput, CameraMoveBasis } from './boxerMovement.ts';
 import { CharacterLibrary, loadSharedAssets } from './boxingAssets.ts';
 import { NEUTRAL_TRAITS, character, traitsFor } from './boxingRoster.ts';
 import type { CharacterDef, CharacterId, CombatTraits } from './boxingRoster.ts';
@@ -78,7 +78,7 @@ export type MatchupSide = { id: CharacterId; name?: string; tint?: number };
 const NEUTRAL_INPUT: BoxerInput = { forward: 0, strafe: 0, guard: false, dodge: null, weave: false, punch: null };
 
 export type BoxingSceneStatus =
-  | { state: 'loading' }
+  | { state: 'loading'; progress?: number; stage?: string }
   | { state: 'ready' }
   | { state: 'error'; message: string };
 
@@ -136,6 +136,8 @@ type Fighter = {
   recovery: { ch: RecoveryChallenge; ai: AIRecoveryPlayer | null } | null;
   /** Rope contact state (sound edge). */
   onRopes: boolean;
+  /** True while forced into neutral corner during opponent knockdown. */
+  opponentDownForced: boolean;
   /** Distance walked on stage since the last footstep sound. */
   stageWalk: { x: number; z: number; d: number };
 };
@@ -216,6 +218,17 @@ export class BoxingSceneController {
   private time = 0;
   private previewPunchIndex = 0;
   private readonly tmp = new THREE.Vector3();
+  private readonly camDirTmp = new THREE.Vector3();
+  private readonly camBasisTmp: CameraMoveBasis = {
+    forwardX: 0,
+    forwardZ: -1,
+    rightX: 1,
+    rightZ: 0,
+  };
+  private readonly ropeSnapTmp: { x: number; z: number; ropeX: number; ropeZ: number }[] = [
+    { x: 0, z: 0, ropeX: 0, ropeZ: 0 },
+    { x: 0, z: 0, ropeX: 0, ropeZ: 0 },
+  ];
   /** M5 opponent AI (drives `opponentInput`); off = stationary dummy with the preview buttons. */
   readonly ai = new BoxingAI('normal');
   private aiEnabled = true;
@@ -295,13 +308,18 @@ export class BoxingSceneController {
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(this.container);
 
-    this.onStatus({ state: 'loading' });
-    void loadSharedAssets()
+    this.onStatus({ state: 'loading', progress: 0.04, stage: 'Initializing Boxing Arena' });
+    void loadSharedAssets(undefined, (progress, stage) => {
+      if (!this.disposed) {
+        this.onStatus({ state: 'loading', progress, stage });
+      }
+    })
       .then(async (assets) => {
         if (this.disposed) {
           disposeObject(assets.ring);
           return;
         }
+        this.onStatus({ state: 'loading', progress: 0.86, stage: 'Preparing Fighters' });
         this.library = new CharacterLibrary(assets.clips);
         this.ring = assets.ring;
         this.ring.traverse((obj) => {
@@ -314,6 +332,7 @@ export class BoxingSceneController {
         // default sparring pair (the M1-M6 models): Liam (red model) vs Marcus (blue model)
         await this.setMatchup({ id: 'liam' }, { id: 'marcus' });
         if (this.disposed) return;
+        this.onStatus({ state: 'loading', progress: 0.96, stage: 'Referee & Lighting Ready' });
         void this.loadReferee().catch((err: unknown) => console.warn('[OLYMPULSE Boxing] referee unavailable:', err));
         this.onStatus({ state: 'ready' });
       })
@@ -408,6 +427,7 @@ export class BoxingSceneController {
       staminaMark: 100,
       recovery: null,
       onRopes: false,
+      opponentDownForced: false,
       stageWalk: { x: movement.x, z: movement.z, d: 0 },
       traits: def ? traitsFor(def.stats) : NEUTRAL_TRAITS,
       attack: new BoxerAttack(),
@@ -649,6 +669,29 @@ export class BoxingSceneController {
     if (scripted) return scripted;
     if (f.actor.corner === PLAYER_CORNER && this.redAI) return this.redInput;
     return f.actor.corner === PLAYER_CORNER ? playerInput : this.opponentInput;
+  }
+
+  private isHumanControlled(f: Fighter): boolean {
+    return (
+      f.actor.corner === PLAYER_CORNER &&
+      !this.scripted[PLAYER_CORNER] &&
+      !this.redAI &&
+      !f.opponentDownForced
+    );
+  }
+
+  private readCameraBasis(): CameraMoveBasis {
+    this.director.camera.getWorldDirection(this.camDirTmp);
+    const len = Math.hypot(this.camDirTmp.x, this.camDirTmp.z);
+    if (len > 1e-4) {
+      const fx = this.camDirTmp.x / len;
+      const fz = this.camDirTmp.z / len;
+      this.camBasisTmp.forwardX = fx;
+      this.camBasisTmp.forwardZ = fz;
+      this.camBasisTmp.rightX = -fz;
+      this.camBasisTmp.rightZ = fx;
+    }
+    return this.camBasisTmp;
   }
 
   /**
@@ -1395,7 +1438,7 @@ export class BoxingSceneController {
     }
     this.ref?.actor.setGesture('none');
     if (this.ref) this.ref.actor.root.visible = true;
-    this.director.set('gameplay', { kind: 'gameplay' }, 0.9);
+    this.director.set('gameplay', { kind: 'gameplay' }, 1.45);
   }
 
   private stepStage(dt: number, rawDt: number): void {
@@ -1519,7 +1562,7 @@ export class BoxingSceneController {
         // M6: outside the live round (intro, breaks, result) nobody can move or attack
         const live = !this.frozen && (!this.match || this.match.isFighting);
         const sampled = this.input.sample();
-        const playerInput = live ? sampled : { ...NEUTRAL_INPUT };
+        const playerInput = live ? sampled : NEUTRAL_INPUT;
         const ai = this.fighterOf(AI_CORNER);
         const human = this.fighterOf(PLAYER_CORNER);
         if (live && this.aiEnabled && ai && human && !this.scripted[AI_CORNER]) this.ai.update(dt, this.aiView(ai, human), this.opponentInput);
@@ -1527,11 +1570,17 @@ export class BoxingSceneController {
         if (live && this.redAI && ai && human && !this.scripted[PLAYER_CORNER]) {
           this.redAI.update(dt, this.aiView(human, ai), this.redInput);
         }
-        const pa = live ? this.inputFor(a, playerInput) : { ...NEUTRAL_INPUT };
-        const pb = live ? this.inputFor(b, playerInput) : { ...NEUTRAL_INPUT };
+        const pa = live ? this.inputFor(a, playerInput) : NEUTRAL_INPUT;
+        const pb = live ? this.inputFor(b, playerInput) : NEUTRAL_INPUT;
+        a.opponentDownForced = false;
+        b.opponentDownForced = false;
         // M7: during a count the standing boxer is sent to the far neutral corner (player and AI alike)
-        for (const [f, inp, o] of [[a, pa, b], [b, pb, a]] satisfies [Fighter, BoxerInput, Fighter][]) {
+        for (let idx = 0; idx < 2; idx++) {
+          const f = idx === 0 ? a : b;
+          const inp = idx === 0 ? pa : pb;
+          const o = idx === 0 ? b : a;
           if (!o.condition.isDown || f.condition.isDown) continue;
+          f.opponentDownForced = true;
           const [cx, cz] = neutralCornerFor(o.movement.x, o.movement.z);
           let dx = cx - f.movement.x;
           let dz = cz - f.movement.z;
@@ -1556,7 +1605,9 @@ export class BoxingSceneController {
           inp.dodge = null;
           inp.weave = false;
         }
-        for (const [f, inp] of [[a, pa], [b, pb]] satisfies [Fighter, BoxerInput][]) {
+        for (let idx = 0; idx < 2; idx++) {
+          const f = idx === 0 ? a : b;
+          const inp = idx === 0 ? pa : pb;
           // stamina gates: no punch / dodge / weave spam when empty
           const cfg = f.condition.config;
           if (inp.punch && f.condition.stamina < cfg.minPunchStamina) inp.punch = null;
@@ -1572,8 +1623,9 @@ export class BoxingSceneController {
         this.stepAttack(b, pb, dt);
         const ax = a.movement.x;
         const az = a.movement.z;
-        a.movement.update(dt, pa, b.movement.x, b.movement.z);
-        b.movement.update(dt, pb, ax, az);
+        const camBasis = this.readCameraBasis();
+        a.movement.update(dt, pa, b.movement.x, b.movement.z, this.isHumanControlled(a) ? camBasis : undefined);
+        b.movement.update(dt, pb, ax, az, this.isHumanControlled(b) ? camBasis : undefined);
         for (const f of this.fighters) {
           // punching, being stunned or being down drops the guard
           if (f.attack.isAttacking || !f.condition.canMove) f.movement.guarding = false;
@@ -1610,27 +1662,48 @@ export class BoxingSceneController {
             if (f.actor.corner === PLAYER_CORNER) this.input.setRecoveryArmed(false);
           }
         }
-        this.ropes?.update(dt, this.fighters.map((f) => ({ x: f.movement.x, z: f.movement.z, ropeX: f.movement.ropeX, ropeZ: f.movement.ropeZ })));
+        if (this.ropes) {
+          const r0 = this.ropeSnapTmp[0];
+          const r1 = this.ropeSnapTmp[1];
+          if (r0 && r1) {
+            r0.x = a.movement.x;
+            r0.z = a.movement.z;
+            r0.ropeX = a.movement.ropeX;
+            r0.ropeZ = a.movement.ropeZ;
+            r1.x = b.movement.x;
+            r1.z = b.movement.z;
+            r1.ropeX = b.movement.ropeX;
+            r1.ropeZ = b.movement.ropeZ;
+            this.ropes.update(dt, this.ropeSnapTmp);
+          }
+        }
         for (const f of this.fighters) {
           if ((f.movement.mode === 'dodge' || f.movement.mode === 'weave') && f.prevMode !== f.movement.mode) this.emit({ type: 'evade', corner: f.actor.corner, kind: f.movement.mode });
           const on = f.movement.ropePress > 0.03;
           if (on && !f.onRopes) this.emit({ type: 'rope', corner: f.actor.corner, depth: f.movement.ropePress });
           f.onRopes = f.movement.ropePress > 0.01 && (on || f.onRopes);
         }
-        for (const inp of [this.opponentInput, this.redInput, ...Object.values(this.scripted)]) {
-          inp.dodge = null;
-          inp.weave = false;
-          inp.punch = null;
+        this.opponentInput.dodge = null;
+        this.opponentInput.weave = false;
+        this.opponentInput.punch = null;
+        this.redInput.dodge = null;
+        this.redInput.weave = false;
+        this.redInput.punch = null;
+        for (const corner of ['red', 'blue'] satisfies BoxerCorner[]) {
+          const si = this.scripted[corner];
+          if (si) {
+            si.dodge = null;
+            si.weave = false;
+            si.punch = null;
+          }
         }
         if (this.match) {
           const m = this.match;
           const sep = Math.hypot(a.movement.x - b.movement.x, a.movement.z - b.movement.z);
-          const pressing = (f: Fighter, inp: BoxerInput): boolean => inp.forward > 0.2 && sep < 1.2 && f.movement.speed > 0.1;
+          const pressing = (f: Fighter): boolean => f.movement.localForward > 0.2 && sep < 1.2 && f.movement.speed > 0.1;
           const red = a.actor.corner === 'red' ? a : b;
           const blue = red === a ? b : a;
-          const pr = red === a ? pa : pb;
-          const pbl = red === a ? pb : pa;
-          m.recordPosition(dt, Math.hypot(red.movement.x, red.movement.z), Math.hypot(blue.movement.x, blue.movement.z), pressing(red, pr), pressing(blue, pbl));
+          m.recordPosition(dt, Math.hypot(red.movement.x, red.movement.z), Math.hypot(blue.movement.x, blue.movement.z), pressing(red), pressing(blue));
           const finished = this.fighters.find((f) => f.condition.finished);
           m.update(dt, {
             anyDown: this.fighters.some((f) => f.condition.isDown),

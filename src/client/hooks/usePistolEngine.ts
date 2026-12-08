@@ -19,6 +19,11 @@ import {
   toggleCompetitionPause,
 } from '../pistol/competition';
 import { applyAimDelta, pointerToAim } from '../pistol/controlsParser';
+import {
+  loadSharedAudioVolumes,
+  subscribeSharedAudioVolumes,
+  toggleSharedAudioMute,
+} from '../services/audioPreferences';
 import type { PistolDifficulty, PistolShooterId } from '../pistol/pistolAI';
 import {
   FINAL_CELEBRATION_MS,
@@ -26,12 +31,19 @@ import {
 } from '../pistol/pistolDirector';
 import {
   playApplause,
+  playCountdownBeep,
   playHandlingClick,
   playPistolShot,
-  playPistolTone,
+  playPistolUiCue,
+  playPreparationCue,
+  playRangeStartSignal,
   playResultsFanfare,
   playRoundEndChime,
+  playTargetMoveCue,
+  playTimeExpiredBuzz,
+  playTimerWarningCue,
   setCrowdLevel,
+  setPistolAudioMuted,
   startCrowdAmbience,
   stopCrowdAmbience,
   unlockPistolAudio,
@@ -42,6 +54,12 @@ import type {
 } from '../pistol/types';
 
 const HUD_SYNC_INTERVAL_MS = 50;
+
+const isAimInputLive = (state: PistolCompetitionState): boolean =>
+  state.phase === 'round' &&
+  !state.paused &&
+  (state.round.status === 'series' ||
+    (state.round.status === 'countdown' && state.round.countdownStep === 1));
 
 /** New AI-field seed per competition, so no winner is predetermined. */
 const newAiSeed = (): number => Math.floor(Math.random() * 0x7fffffff);
@@ -57,6 +75,8 @@ export type PistolEngineBindings = {
   competitionRef: RefObject<PistolCompetitionState>;
   reticleRef: RefObject<HTMLDivElement | null>;
   timerBarRef: RefObject<HTMLDivElement | null>;
+  thumbRingRef: RefObject<HTMLDivElement | null>;
+  thumbKnobRef: RefObject<HTMLDivElement | null>;
   soundEnabled: boolean;
   toggleSound: () => void;
   sensitivityLevel: PistolSensitivityLevel;
@@ -98,14 +118,49 @@ export const usePistolEngine = (): PistolEngineBindings => {
   );
   const reticleRef = useRef<HTMLDivElement | null>(null);
   const timerBarRef = useRef<HTMLDivElement | null>(null);
+  const thumbRingRef = useRef<HTMLDivElement | null>(null);
+  const thumbKnobRef = useRef<HTMLDivElement | null>(null);
+  const thumbOriginRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+  } | null>(null);
   const touchDragRef = useRef<TouchDrag | null>(null);
-  const soundEnabledRef = useRef(true);
+  const soundEnabledRef = useRef(!loadSharedAudioVolumes().muted);
   const sensitivityRef = useRef<number>(PISTOL_AIM.defaultTouchSensitivity);
+  const lastAudioCueKeyRef = useRef('');
+
+  const resetThumbVisual = useCallback(() => {
+    thumbOriginRef.current = null;
+    if (thumbKnobRef.current) {
+      thumbKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
+    }
+    if (thumbRingRef.current) {
+      thumbRingRef.current.dataset.active = 'false';
+    }
+  }, []);
 
   const [hud, setHud] = useState<PistolCompetitionHudSnapshot>(() =>
     toCompetitionHudSnapshot(createInitialCompetition())
   );
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(
+    () => !loadSharedAudioVolumes().muted
+  );
+
+  useEffect(() => {
+    setPistolAudioMuted(!soundEnabledRef.current);
+    return subscribeSharedAudioVolumes((next) => {
+      const enabled = !next.muted;
+      soundEnabledRef.current = enabled;
+      setSoundEnabled(enabled);
+      setPistolAudioMuted(next.muted);
+      if (enabled) {
+        startCrowdAmbience();
+      } else {
+        stopCrowdAmbience();
+      }
+    });
+  }, []);
   const [sensitivityLevel, setSensitivityLevelState] =
     useState<PistolSensitivityLevel>('normal');
 
@@ -217,9 +272,13 @@ export const usePistolEngine = (): PistolEngineBindings => {
   }, [finalPending]);
 
   const toggleSound = useCallback(() => {
-    const next = !soundEnabledRef.current;
+    const nextVolumes = toggleSharedAudioMute();
+    const next = !nextVolumes.muted;
     soundEnabledRef.current = next;
+    setPistolAudioMuted(!next);
     if (next) {
+      unlockPistolAudio();
+      playPistolUiCue('select');
       startCrowdAmbience();
     } else {
       stopCrowdAmbience();
@@ -245,6 +304,8 @@ export const usePistolEngine = (): PistolEngineBindings => {
 
   const setDifficulty = useCallback(
     (difficulty: PistolDifficulty) => {
+      unlockPistolAudio();
+      if (soundEnabledRef.current) playPistolUiCue('select');
       commit(setCompetitionSetup(competitionRef.current, { difficulty }));
     },
     [commit]
@@ -252,12 +313,16 @@ export const usePistolEngine = (): PistolEngineBindings => {
 
   const setShooter = useCallback(
     (playerShooterId: PistolShooterId) => {
+      unlockPistolAudio();
+      if (soundEnabledRef.current) playPistolUiCue('select');
       commit(setCompetitionSetup(competitionRef.current, { playerShooterId }));
     },
     [commit]
   );
 
   const setSensitivityLevel = useCallback((level: PistolSensitivityLevel) => {
+    unlockPistolAudio();
+    if (soundEnabledRef.current) playPistolUiCue('select');
     sensitivityRef.current = PISTOL_AIM.touchSensitivityLevels[level];
     setSensitivityLevelState(level);
   }, []);
@@ -269,10 +334,17 @@ export const usePistolEngine = (): PistolEngineBindings => {
       return;
     }
     touchDragRef.current = null;
+    resetThumbVisual();
+    lastAudioCueKeyRef.current = '';
     unlockPistolAudio();
+    if (soundEnabledRef.current) {
+      playPistolUiCue('confirm');
+      playPreparationCue();
+      playHandlingClick('ready');
+    }
     ensureAmbience();
     commit(next);
-  }, [commit, ensureAmbience]);
+  }, [commit, ensureAmbience, resetThumbVisual]);
 
   const [cinematicActive, setCinematicActive] = useState(false);
   const cinematicStartRef = useRef<number | null>(null);
@@ -295,11 +367,14 @@ export const usePistolEngine = (): PistolEngineBindings => {
       return;
     }
     touchDragRef.current = null;
+    resetThumbVisual();
+    lastAudioCueKeyRef.current = '';
     unlockPistolAudio();
+    if (soundEnabledRef.current) playPistolUiCue('confirm');
     ensureAmbience();
     cinematicStartRef.current = performance.now();
     setCinematicActive(true);
-  }, [start, ensureAmbience]);
+  }, [start, ensureAmbience, resetThumbVisual]);
 
   const getCinematicElapsedMs = useCallback(
     () =>
@@ -321,10 +396,16 @@ export const usePistolEngine = (): PistolEngineBindings => {
 
   const restart = useCallback(() => {
     touchDragRef.current = null;
+    resetThumbVisual();
+    lastAudioCueKeyRef.current = '';
     unlockPistolAudio();
+    if (soundEnabledRef.current) {
+      playPistolUiCue('confirm');
+      playPreparationCue();
+    }
     ensureAmbience();
     commit(restartCompetition(competitionRef.current, newAiSeed()));
-  }, [commit, ensureAmbience]);
+  }, [commit, ensureAmbience, resetThumbVisual]);
 
   const skipRoundResults = useCallback(() => {
     const prev = competitionRef.current;
@@ -333,13 +414,22 @@ export const usePistolEngine = (): PistolEngineBindings => {
       return;
     }
     touchDragRef.current = null;
+    resetThumbVisual();
+    unlockPistolAudio();
+    if (soundEnabledRef.current) {
+      playPistolUiCue('confirm');
+      playPreparationCue();
+      playHandlingClick('ready');
+    }
     commit(next);
-  }, [commit]);
+  }, [commit, resetThumbVisual]);
 
   const returnToIntro = useCallback(() => {
     touchDragRef.current = null;
+    resetThumbVisual();
+    if (soundEnabledRef.current) playPistolUiCue('back');
     commit(returnToCompetitionIntro(competitionRef.current));
-  }, [commit]);
+  }, [commit, resetThumbVisual]);
 
   const togglePause = useCallback(() => {
     const prev = competitionRef.current;
@@ -348,8 +438,10 @@ export const usePistolEngine = (): PistolEngineBindings => {
       return;
     }
     touchDragRef.current = null;
+    resetThumbVisual();
+    if (soundEnabledRef.current) playPistolUiCue('back');
     commit(next);
-  }, [commit]);
+  }, [commit, resetThumbVisual]);
 
   const updateViewAspect = useCallback((aspect: number) => {
     competitionRef.current = setCompetitionViewAspect(
@@ -383,7 +475,18 @@ export const usePistolEngine = (): PistolEngineBindings => {
     }
     const shot = next.round.shots[next.round.shots.length - 1];
     if (shot && soundEnabledRef.current) {
-      playPistolShot(shot.zone);
+      playPistolShot(shot.zone, shot.points);
+      if (
+        next.round.status === 'series' &&
+        next.round.activeTargetIndex !== null &&
+        next.round.activeTargetIndex !== prev.round.activeTargetIndex
+      ) {
+        window.setTimeout(() => {
+          if (soundEnabledRef.current) {
+            playTargetMoveCue('advance');
+          }
+        }, 115);
+      }
     }
     syncDom(next);
     setHud(toCompetitionHudSnapshot(next));
@@ -413,20 +516,47 @@ export const usePistolEngine = (): PistolEngineBindings => {
       const nextRound = next.round;
       if (soundEnabledRef.current) {
         if (
+          next.roundIndex !== prev.roundIndex &&
+          next.phase === 'round' &&
+          nextRound.status === 'ready'
+        ) {
+          playPreparationCue();
+          playHandlingClick('ready');
+        } else if (
           nextRound.status === 'countdown' &&
+          nextRound.countdownStep !== null &&
           nextRound.countdownStep !== prevRound.countdownStep
         ) {
-          playPistolTone(520, 0.09, 'sine', 0.06);
+          const cueKey = `cd:${next.attempt}:${next.roundIndex}:${nextRound.countdownStep}`;
+          if (lastAudioCueKeyRef.current !== cueKey) {
+            lastAudioCueKeyRef.current = cueKey;
+            playCountdownBeep(nextRound.countdownStep);
+          }
         } else if (
           prevRound.status === 'countdown' &&
           nextRound.status === 'series'
         ) {
-          playPistolTone(980, 0.24, 'square', 0.06);
+          const cueKey = `go:${next.attempt}:${next.roundIndex}`;
+          if (lastAudioCueKeyRef.current !== cueKey) {
+            lastAudioCueKeyRef.current = cueKey;
+            playRangeStartSignal();
+            playTargetMoveCue('turn-open');
+          }
+        } else if (
+          prevRound.status === 'series' &&
+          nextRound.status === 'series'
+        ) {
+          const prevSec = Math.ceil(prevRound.seriesRemainingMs / 1000);
+          const nextSec = Math.ceil(nextRound.seriesRemainingMs / 1000);
+          if (nextSec < prevSec && (nextSec === 2 || nextSec === 1)) {
+            playTimerWarningCue(nextSec === 1);
+          }
         } else if (
           prevRound.status === 'series' &&
           nextRound.endReason === 'time-expired'
         ) {
-          playPistolTone(220, 0.4, 'sawtooth', 0.06);
+          playTimeExpiredBuzz();
+          playTargetMoveCue('turn-away');
         }
         // Between rounds: chime + applause scaled by the round score, then
         // clicks synchronised with the controller's handling timeline.
@@ -486,6 +616,7 @@ export const usePistolEngine = (): PistolEngineBindings => {
   useEffect(() => {
     const autoPause = () => {
       touchDragRef.current = null;
+      resetThumbVisual();
       const prev = competitionRef.current;
       const next = setCompetitionPaused(prev, true);
       if (next !== prev) {
@@ -550,6 +681,7 @@ export const usePistolEngine = (): PistolEngineBindings => {
     commit,
     endCinematic,
     getFinalElapsedMs,
+    resetThumbVisual,
     skipFinalCelebration,
     skipRoundResults,
     togglePause,
@@ -558,6 +690,9 @@ export const usePistolEngine = (): PistolEngineBindings => {
   const onAimPointerDown = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
       e.preventDefault();
+      if (!isAimInputLive(competitionRef.current)) {
+        return;
+      }
       const rect = e.currentTarget.getBoundingClientRect();
       if (e.pointerType === 'mouse') {
         if (e.button !== 0) {
@@ -579,6 +714,14 @@ export const usePistolEngine = (): PistolEngineBindings => {
           x: e.clientX,
           y: e.clientY,
         };
+        thumbOriginRef.current = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+        };
+        if (thumbRingRef.current) {
+          thumbRingRef.current.dataset.active = 'true';
+        }
       }
     },
     [fire, setAimTarget]
@@ -586,6 +729,9 @@ export const usePistolEngine = (): PistolEngineBindings => {
 
   const onAimPointerMove = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (!isAimInputLive(competitionRef.current)) {
+        return;
+      }
       const rect = e.currentTarget.getBoundingClientRect();
       if (e.pointerType === 'mouse') {
         const aim = pointerToAim(e.clientX, e.clientY, rect);
@@ -608,6 +754,18 @@ export const usePistolEngine = (): PistolEngineBindings => {
       drag.x = e.clientX;
       drag.y = e.clientY;
       setAimTarget(aim.x, aim.y);
+
+      if (
+        thumbKnobRef.current &&
+        thumbOriginRef.current?.pointerId === e.pointerId
+      ) {
+        const rawDx = e.clientX - thumbOriginRef.current.startX;
+        const rawDy = e.clientY - thumbOriginRef.current.startY;
+        const dist = Math.hypot(rawDx, rawDy);
+        const maxRadius = 32;
+        const scale = dist > maxRadius ? maxRadius / dist : 1;
+        thumbKnobRef.current.style.transform = `translate3d(${(rawDx * scale).toFixed(1)}px, ${(rawDy * scale).toFixed(1)}px, 0)`;
+      }
     },
     [setAimTarget]
   );
@@ -616,9 +774,10 @@ export const usePistolEngine = (): PistolEngineBindings => {
     (e: ReactPointerEvent<HTMLDivElement>) => {
       if (touchDragRef.current?.pointerId === e.pointerId) {
         touchDragRef.current = null;
+        resetThumbVisual();
       }
     },
-    []
+    [resetThumbVisual]
   );
 
   const onFirePointerDown = useCallback(
@@ -634,6 +793,8 @@ export const usePistolEngine = (): PistolEngineBindings => {
     competitionRef,
     reticleRef,
     timerBarRef,
+    thumbRingRef,
+    thumbKnobRef,
     soundEnabled,
     toggleSound,
     sensitivityLevel,

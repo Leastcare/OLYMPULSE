@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { computeAiControlsForRace } from './aiDriver.ts';
-import { computeKeirinCameraTargets } from './keirinCameraRig.ts';
+import * as THREE from 'three';
+import {
+  computeKeirinCameraTargets,
+  KeirinBroadcastCameraRig,
+} from './keirinCameraRig.ts';
 import { KEIRIN_CONFIG, KEIRIN_PHYSICS_TUNING } from './config.ts';
 import {
   createInitialRideParserState,
@@ -561,5 +565,77 @@ void describe('Keirin Physics, Controls, Drafting & 6-Rider Competition', () => 
       hardBestAiMs < easyBestAiMs,
       `Expected World Final AI (${hardBestAiMs}ms) faster than Club Heat AI (${easyBestAiMs}ms)`
     );
+  });
+
+  void it('keeps player cyclist centered in frame through Derny exit and banked turns in portrait and landscape', () => {
+    for (const aspect of [390 / 844, 16 / 9]) {
+      let race = startKeirinCountdown({
+        difficultyId: 'intermediate',
+        playerRiderId: 'rider-nova',
+        seed: 808,
+      });
+      while (race.status === 'countdown') {
+        race = stepKeirinRaceState(race, new Map(), KEIRIN_CONFIG.fixedStepSec);
+      }
+
+      const cam = new THREE.PerspectiveCamera(55, aspect, 0.35, 240);
+      const rig = new KeirinBroadcastCameraRig(cam);
+      rig.snapTo(race, aspect, KEIRIN_CONFIG);
+
+      let prevCamPos = cam.position.clone();
+      let maxJump = 0;
+      let checkedFrames = 0;
+      let sawTurnAfterDerny = false;
+
+      for (let tick = 0; tick < 60 * 52; tick += 1) {
+        const ai = computeAiControlsForRace(race, KEIRIN_CONFIG.fixedStepSec);
+        race = { ...race, riders: ai.updatedRiders };
+        const player = race.riders.find((r) => r.isPlayer);
+        if (!player || player.finished || race.status === 'finished') break;
+
+        // Steer into outer lanes after Derny exit to stress-test banked turns
+        const steerDir = race.derny.exited && player.laneMeters < 5.6 ? 0.5 : 0;
+        ai.inputs.set(player.riderId, {
+          effortMode: race.phase === 'sprint' && player.distanceMeters > 560 ? 'sprint' : 'cruise',
+          cadenceHz: race.phase === 'sprint' ? 4.4 : 0,
+          steerDir,
+        });
+        race = stepKeirinRaceState(race, ai.inputs, KEIRIN_CONFIG.fixedStepSec);
+
+        const nextPlayer = race.riders.find((r) => r.isPlayer);
+        if (!nextPlayer || nextPlayer.finished) break;
+
+        rig.update(race, aspect, KEIRIN_CONFIG.fixedStepSec, KEIRIN_CONFIG);
+        cam.updateMatrixWorld(true);
+
+        const stepDist = cam.position.distanceTo(prevCamPos);
+        if (tick > 2) maxJump = Math.max(maxJump, stepDist);
+        prevCamPos = cam.position.clone();
+
+        const pose = sampleVelodromeTrack(nextPlayer.distanceMeters, nextPlayer.laneMeters);
+        const riderHead = new THREE.Vector3(
+          pose.x + pose.upX * 1.0,
+          pose.y + pose.upY * 1.0,
+          pose.z + pose.upZ * 1.0
+        );
+        const ndc = riderHead.project(cam);
+        if (race.derny.exited && pose.bankAngleRad > 0.5) {
+          sawTurnAfterDerny = true;
+        }
+        assert.ok(
+          ndc.z > 0 && ndc.z < 1,
+          `Rider behind/beyond frustum at dist=${nextPlayer.distanceMeters.toFixed(1)}, aspect=${aspect.toFixed(2)}`
+        );
+        assert.ok(
+          Math.abs(ndc.x) < 0.36 && Math.abs(ndc.y) < 0.48,
+          `Rider drifted out of central safe region: ndc=(${ndc.x.toFixed(2)}, ${ndc.y.toFixed(2)}) at dist=${nextPlayer.distanceMeters.toFixed(1)}, phase=${race.phase}, aspect=${aspect.toFixed(2)}`
+        );
+        checkedFrames += 1;
+      }
+
+      assert.ok(checkedFrames > 600);
+      assert.equal(sawTurnAfterDerny, true);
+      assert.ok(maxJump < 0.8, `Camera jumped too far in one frame: ${maxJump.toFixed(3)}m`);
+    }
   });
 });

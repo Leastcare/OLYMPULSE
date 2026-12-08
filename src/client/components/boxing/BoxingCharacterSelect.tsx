@@ -9,6 +9,7 @@ type Props = {
   onSparring: (id: CharacterId) => void;
   onExhibition: (id: CharacterId) => void;
   onBack: () => void;
+  onLeaderboard?: (() => void) | undefined;
   onResume: (() => void) | null;
   /** M7 refinement: 'opponent' = the exhibition opponent step (same screen, different title / buttons). */
   mode?: 'player' | 'opponent';
@@ -32,7 +33,7 @@ const statKeys: (keyof CharacterStats)[] = ['strength', 'speed', 'stamina', 'def
  * M7 fighting-game style select: the 3D character (scene behind, orbit camera) fills the left / top of the
  * screen; this panel shows the roster, archetype, stats and strengths / weaknesses on the right / bottom.
  */
-export const BoxingCharacterSelect = ({ selected, onHighlight, onConfirm, onSparring, onExhibition, onBack, onResume, mode = 'player' }: Props) => {
+export const BoxingCharacterSelect = ({ selected, onHighlight, onConfirm, onSparring, onExhibition, onBack, onLeaderboard, onResume, mode = 'player' }: Props) => {
   const opponent = mode === 'opponent';
   const c = character(selected);
   const [confirming, setConfirming] = useState(false);
@@ -141,6 +142,11 @@ export const BoxingCharacterSelect = ({ selected, onHighlight, onConfirm, onSpar
           <button type="button" data-control="sparring" onClick={() => onSparring(selected)} className="flex-1 cursor-pointer border border-white/20 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-slate-300">
             Free sparring
           </button>
+          {onLeaderboard && (
+            <button type="button" data-control="boxing-leaderboard" onClick={onLeaderboard} className="cursor-pointer border border-[#d4a72c]/55 bg-[#151c28] px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-[#e5b842] hover:border-[#d4a72c]">
+              Records
+            </button>
+          )}
         </div>}
       </div>
       {confirming && <FadeToBlack ms={650} />}

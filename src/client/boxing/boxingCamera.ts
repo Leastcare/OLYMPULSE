@@ -34,10 +34,17 @@ export class BoxingCameraRig {
   update(aspect: number, focusX: number, focusZ: number, separation: number, dt: number): void {
     if (this.mode !== 'gameplay') return;
     this.camera.aspect = aspect;
+    const portrait = aspect < 1;
     const halfH = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * aspect;
-    const wanted = Math.max(BASE_DISTANCE, (separation / 2 + SPAN_MARGIN_M) / halfH);
+    const margin = portrait ? 0.68 : SPAN_MARGIN_M;
+    const rawWanted = (separation / 2 + margin) / halfH;
+    const wanted = portrait
+      ? Math.min(10.6, Math.max(BASE_DISTANCE * 0.96, rawWanted))
+      : Math.max(BASE_DISTANCE, rawWanted);
+    const targetY = portrait ? TARGET_Y - Math.min(0.28, (1 - aspect) * 0.42) : TARGET_Y;
     const k = 1 - Math.exp(-FOLLOW_RATE * dt);
     this.target.x += (focusX * 0.7 - this.target.x) * k;
+    this.target.y += (targetY - this.target.y) * k;
     this.target.z += (focusZ * 0.7 - this.target.z) * k;
     this.distance += (wanted - this.distance) * k;
     this.camera.position.copy(OFFSET_DIR).multiplyScalar(this.distance).add(this.target);

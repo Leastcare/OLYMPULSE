@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePistolEngine } from '../../hooks/usePistolEngine';
+import { useLeaderboardSubmit } from '../../hooks/useLeaderboardSubmit';
 import { useViewportLayout } from '../../hooks/viewportLayout';
 import { PistolSceneController } from '../../pistol/PistolSceneController';
+import { normalizeSportDifficulty } from '../../../shared/leaderboard';
+import type { LeaderboardDifficulty } from '../../../shared/leaderboard';
 import { isWebGLAvailable } from '../../three/webglSupport';
+import { EventLoadingOverlay } from '../EventLoadingOverlay';
 import { PistolFallbackRange } from './PistolFallbackRange';
 import { PistolHudOverlay } from './PistolHudOverlay';
 import { PistolIntroCard } from './PistolIntroCard';
@@ -12,6 +16,7 @@ import { PistolRoundResultsCard } from './PistolRoundResultsCard';
 
 type PistolRaceViewProps = {
   onReturnToHub: () => void;
+  onOpenLeaderboard?: (difficulty: LeaderboardDifficulty) => void;
 };
 
 const readCoarsePointer = (): boolean =>
@@ -24,8 +29,18 @@ const readCoarsePointer = (): boolean =>
  * the whole session (intro, series, results, orientation changes); only the
  * overlays change.
  */
-export const PistolRaceView = ({ onReturnToHub }: PistolRaceViewProps) => {
+export const PistolRaceView = ({
+  onReturnToHub,
+  onOpenLeaderboard,
+}: PistolRaceViewProps) => {
   const engine = usePistolEngine();
+  const {
+    saveState,
+    submit: submitRecord,
+    retry: retrySave,
+    reset: resetSaveState,
+  } = useLeaderboardSubmit();
+  const [runNonce, setRunNonce] = useState(1);
   const {
     hud,
     competitionRef,
@@ -40,6 +55,15 @@ export const PistolRaceView = ({ onReturnToHub }: PistolRaceViewProps) => {
   );
   const [viewAspect, setViewAspect] = useState(16 / 9);
   const [coarsePointer] = useState(readCoarsePointer);
+  const [loadingState, setLoadingState] = useState<{
+    value: number | null;
+    stage: string;
+    ready: boolean;
+  }>(() => ({
+    value: isWebGLAvailable() ? 0.1 : 1,
+    stage: isWebGLAvailable() ? 'Initializing 25m Range' : 'Range Ready',
+    ready: !isWebGLAvailable(),
+  }));
 
   const handleFallback = useCallback((reason: string) => {
     setFallbackReason(reason);
@@ -80,14 +104,21 @@ export const PistolRaceView = ({ onReturnToHub }: PistolRaceViewProps) => {
         getCompetition: () => competitionRef.current,
         getCinematicElapsedMs,
         getFinalElapsedMs,
-        onFallbackTo2D: handleFallback,
+        onFallbackTo2D: (reason) => {
+          handleFallback(reason);
+          setLoadingState({ value: 1, stage: '2D Range Ready', ready: true });
+        },
+        onLoadProgress: (p) => setLoadingState({ value: p.value, stage: p.stage, ready: p.ready }),
       });
     } catch (err: unknown) {
       console.warn(
         '[OLYMPULSE Pistol] WebGL scene failed, using 2D fallback:',
         err
       );
-      queueMicrotask(() => handleFallback('WebGL scene failed'));
+      queueMicrotask(() => {
+        handleFallback('WebGL scene failed');
+        setLoadingState({ value: 1, stage: '2D Range Ready', ready: true });
+      });
     }
     return () => {
       controller?.dispose();
@@ -99,6 +130,26 @@ export const PistolRaceView = ({ onReturnToHub }: PistolRaceViewProps) => {
     getCinematicElapsedMs,
     getFinalElapsedMs,
   ]);
+
+  useEffect(() => {
+    if (hud.phase !== 'finished' || !hud.finalResult) {
+      return;
+    }
+    const r = hud.finalResult;
+    const completionMs = r.rounds.reduce((sum, rnd) => sum + rnd.timeUsedMs, 0);
+    const diff = normalizeSportDifficulty(r.difficulty) ?? 'medium';
+    submitRecord({
+      sport: 'pistol-25m',
+      difficulty: diff,
+      submissionId: `pistol-${runNonce}-${competitionRef.current.attempt}-${r.totalScore}-${Math.round(completionMs)}`,
+      score: r.totalScore,
+      maxScore: r.maxScore,
+      targetsHit: r.innerHits + r.outerHits,
+      shotsFired: r.shotsFired,
+      shotOpportunities: r.shotOpportunities,
+      completionMs: Math.max(500, Math.round(completionMs)),
+    });
+  }, [hud.phase, hud.finalResult, competitionRef, runNonce, submitRecord]);
 
   const showFireButton = layout !== 'desktop' || coarsePointer;
   // The reticle appears once the camera has zoomed to the targets (last countdown step).
@@ -143,9 +194,9 @@ export const PistolRaceView = ({ onReturnToHub }: PistolRaceViewProps) => {
       <PistolHudOverlay
         hud={hud}
         timerBarRef={engine.timerBarRef}
+        thumbRingRef={engine.thumbRingRef}
+        thumbKnobRef={engine.thumbKnobRef}
         showFireButton={showFireButton}
-        soundEnabled={engine.soundEnabled}
-        onToggleSound={engine.toggleSound}
         onTogglePause={engine.togglePause}
         onRestart={engine.restartCompetition}
         onReturnToHub={onReturnToHub}
@@ -182,7 +233,19 @@ export const PistolRaceView = ({ onReturnToHub }: PistolRaceViewProps) => {
           onDifficultyChange={engine.setDifficulty}
           shooterId={hud.playerShooterId}
           onShooterChange={engine.setShooter}
-          onStart={engine.startCompetition}
+          onStart={() => {
+            setRunNonce((n) => n + 1);
+            resetSaveState();
+            engine.startCompetition();
+          }}
+          onOpenLeaderboard={
+            onOpenLeaderboard
+              ? () =>
+                  onOpenLeaderboard(
+                    normalizeSportDifficulty(hud.difficulty) ?? 'medium'
+                  )
+              : undefined
+          }
           onReturnToHub={onReturnToHub}
         />
       )}
@@ -224,7 +287,22 @@ export const PistolRaceView = ({ onReturnToHub }: PistolRaceViewProps) => {
       {hud.phase === 'finished' && hud.finalResult && engine.finalRevealed && (
         <PistolResultsCard
           result={hud.finalResult}
-          onPlayAgain={engine.startCompetition}
+          saveState={saveState}
+          onRetrySave={retrySave}
+          onOpenLeaderboard={
+            onOpenLeaderboard
+              ? () =>
+                  onOpenLeaderboard(
+                    normalizeSportDifficulty(hud.finalResult?.difficulty) ??
+                      'medium'
+                  )
+              : undefined
+          }
+          onPlayAgain={() => {
+            setRunNonce((n) => n + 1);
+            resetSaveState();
+            engine.startCompetition();
+          }}
           onReturnToHub={onReturnToHub}
         />
       )}
@@ -234,6 +312,13 @@ export const PistolRaceView = ({ onReturnToHub }: PistolRaceViewProps) => {
           2D fallback: {fallbackReason}
         </p>
       )}
+
+      <EventLoadingOverlay
+        eventKind="pistol-25m"
+        progress={loadingState.value}
+        stageLabel={loadingState.stage}
+        visible={!loadingState.ready}
+      />
     </div>
   );
 };

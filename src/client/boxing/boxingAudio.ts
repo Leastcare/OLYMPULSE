@@ -9,38 +9,22 @@ import { THEMES, ThemePlayer } from './boxingMusic.ts';
 import type { ThemeId } from './boxingMusic.ts';
 
 import { SAMPLE_URLS } from './boxingAudioFiles.ts';
+import {
+  DEFAULT_SHARED_AUDIO_VOLUMES,
+  loadSharedAudioVolumes,
+  saveSharedAudioVolumes,
+  subscribeSharedAudioVolumes,
+} from '../services/audioPreferences.ts';
+import type { SharedAudioVolumes } from '../services/audioPreferences.ts';
+import { CrowdAudioSynthesizer } from '../services/crowdAudioSynthesizer.ts';
 
 export type Bus = 'music' | 'sfx' | 'crowd';
-export type VolumeSettings = { master: number; music: number; sfx: number; crowd: number; muted: boolean };
-export const DEFAULT_VOLUMES: VolumeSettings = { master: 0.8, music: 0.6, sfx: 0.85, crowd: 0.55, muted: false };
+export type VolumeSettings = SharedAudioVolumes;
+export const DEFAULT_VOLUMES: VolumeSettings = DEFAULT_SHARED_AUDIO_VOLUMES;
 
 const MAX_VOICES = 14;
-const STORAGE_KEY = 'olympulse.boxing.volume';
 
-export const loadVolumes = (): VolumeSettings => {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_VOLUMES };
-    const v: unknown = JSON.parse(raw);
-    if (typeof v !== 'object' || v === null) return { ...DEFAULT_VOLUMES };
-    const num = (k: string, d: number) => {
-      const x = k in v ? Reflect.get(v, k) : undefined;
-      return typeof x === 'number' && x >= 0 && x <= 1 ? x : d;
-    };
-    const muted = 'muted' in v && Reflect.get(v, 'muted') === true;
-    return { master: num('master', DEFAULT_VOLUMES.master), music: num('music', DEFAULT_VOLUMES.music), sfx: num('sfx', DEFAULT_VOLUMES.sfx), crowd: num('crowd', DEFAULT_VOLUMES.crowd), muted };
-  } catch {
-    return { ...DEFAULT_VOLUMES };
-  }
-};
-
-const saveVolumes = (v: VolumeSettings): void => {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(v));
-  } catch {
-    // storage unavailable inside some webviews: settings last for the session only
-  }
-};
+export const loadVolumes = (): VolumeSettings => loadSharedAudioVolumes();
 
 export class BoxingAudio {
   private ctx: AudioContext | null = null;
@@ -52,12 +36,22 @@ export class BoxingAudio {
   private noise: AudioBuffer | null = null;
   private theme: { id: ThemeId; player: ThemePlayer } | null = null;
   private ambience: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private crowdSynth: CrowdAudioSynthesizer | null = null;
+  private crowdVariantIdx = 0;
   private ambienceLevel = 0;
   private disposed = false;
+  private unsubscribeVolumes: (() => void) | null = null;
   volumes: VolumeSettings = loadVolumes();
   /** Counters for tests / stats. */
   readonly played: Record<string, number> = {};
   announced: string[] = [];
+
+  constructor() {
+    this.unsubscribeVolumes = subscribeSharedAudioVolumes((next) => {
+      this.volumes = { ...next };
+      this.applyVolumes();
+    });
+  }
 
   /** Create / resume the AudioContext. Call from a user gesture (click, key, touch). */
   unlock(): void {
@@ -87,6 +81,10 @@ export class BoxingAudio {
       this.noise = noise;
       this.ctx = ctx;
       this.master = master;
+      const crowdBus = this.buses.crowd;
+      if (crowdBus) {
+        this.crowdSynth = new CrowdAudioSynthesizer(ctx, crowdBus, 'arena');
+      }
       this.applyVolumes();
       // warm the most used samples
       for (const n of ['punch_jab_light', 'punch_straight_cross', 'punch_body', 'punch_on_glove_guard', 'swing_jab_cloth', 'bell_strike_single_a', 'crowd_applause_hall']) void this.buffer(n);
@@ -100,8 +98,7 @@ export class BoxingAudio {
   }
 
   setVolumes(v: Partial<VolumeSettings>): void {
-    this.volumes = { ...this.volumes, ...v };
-    saveVolumes(this.volumes);
+    this.volumes = saveSharedAudioVolumes({ ...this.volumes, ...v });
     this.applyVolumes();
     if (this.volumes.muted) window.speechSynthesis?.cancel();
   }
@@ -197,12 +194,14 @@ export class BoxingAudio {
     return this.theme?.id ?? null;
   }
 
-  /** Crowd ambience level 0..1 (looping applause bed, smoothed). */
+  /** Crowd ambience level 0..1 (looping applause hall + breathing arena bed). */
   crowd(level: number): void {
     this.ambienceLevel = Math.max(0, Math.min(1, level));
     const c = this.ctx;
     const bus = this.buses.crowd;
     if (!c || !bus) return;
+    this.crowdSynth?.startBed(this.ambienceLevel);
+    this.crowdSynth?.setBedExcitement(this.ambienceLevel, c.currentTime);
     if (!this.ambience) {
       void this.buffer('crowd_applause_hall').then((buf) => {
         if (!buf || !this.ctx || this.ambience || this.disposed) return;
@@ -221,11 +220,21 @@ export class BoxingAudio {
     this.ambience.gain.gain.setTargetAtTime(0.15 + this.ambienceLevel * 0.55, c.currentTime, 0.6);
   }
 
-  /** Short crowd reaction on top of the ambience. */
+  /** Varied crowd reaction layered over the arena ambience. */
   cheer(kind: 'cheer' | 'gasp' | 'applause'): void {
-    if (kind === 'gasp') this.play('crowd_gasp_ohh', { bus: 'crowd', gain: 2.2, duration: 2.5 });
-    else if (kind === 'cheer') this.play('crowd_cheer_hurray', { bus: 'crowd', gain: 0.7, duration: 4 });
-    else this.play('crowd_applause_burst_b', { bus: 'crowd', gain: 0.8, duration: 5 });
+    this.crowdVariantIdx = (this.crowdVariantIdx + 1) % 6;
+    const rateJitter = 0.94 + ((this.crowdVariantIdx * 3) % 13) * 0.01;
+    if (kind === 'gasp') {
+      this.play('crowd_gasp_ohh', { bus: 'crowd', gain: 2.2, rate: rateJitter, duration: 2.5 });
+      this.crowdSynth?.playBurst('react', 0.72);
+    } else if (kind === 'cheer') {
+      this.play('crowd_cheer_hurray', { bus: 'crowd', gain: 0.72, rate: rateJitter, duration: 4 });
+      this.crowdSynth?.playBurst(this.crowdVariantIdx % 3 === 0 ? 'whistle' : 'cheer', 0.75);
+    } else {
+      const sample = this.crowdVariantIdx % 2 === 0 ? 'crowd_applause_burst_b' : 'crowd_applause_burst_a';
+      this.play(sample, { bus: 'crowd', gain: 0.8, rate: rateJitter, duration: 5 });
+      this.crowdSynth?.playBurst('applause', 0.7);
+    }
   }
 
   /** Announcer line via the browser's speech synthesis (if available); respects mute / volume. */
@@ -258,6 +267,10 @@ export class BoxingAudio {
 
   dispose(): void {
     this.disposed = true;
+    this.unsubscribeVolumes?.();
+    this.unsubscribeVolumes = null;
+    this.crowdSynth?.dispose();
+    this.crowdSynth = null;
     this.theme?.player.stop(0.05);
     this.theme = null;
     try {

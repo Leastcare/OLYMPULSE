@@ -9,6 +9,7 @@ import type { VelodromeResources } from './buildVelodrome.ts';
 import { KEIRIN_CONFIG } from './config.ts';
 import { loadKeirinAssets } from './keirinAssetLoader.ts';
 import type { KeirinAssetBundle } from './keirinAssetLoader.ts';
+import type { AssetLoadProgressHandler } from '../three/mixamoAssetLoader.ts';
 import { KeirinBroadcastCameraRig } from './keirinCameraRig.ts';
 import {
   createGlbCyclistRig,
@@ -20,6 +21,8 @@ import { sampleVelodromeTrack } from './velodromeMath.ts';
 type KeirinControllerOptions = {
   container: HTMLElement;
   getRaceState: () => KeirinRaceState;
+  onLoadProgress?: AssetLoadProgressHandler;
+  onAssetsReady?: () => void;
   onFallbackTo2D: (reason: string) => void;
 };
 
@@ -91,14 +94,18 @@ export class KeirinSceneController {
     this.syncActors(initial, 0.016);
     this.cameraRig.snapTo(initial, this.aspect, KEIRIN_CONFIG);
 
-    void loadKeirinAssets()
+    void loadKeirinAssets(options.onLoadProgress)
       .then((bundle) => {
         if (this.disposed) return;
         this.loadedBundle = bundle;
         this.upgradeRigsToGlb(bundle);
+        options.onLoadProgress?.(1, 'Velodrome Ready');
+        options.onAssetsReady?.();
       })
       .catch((err: unknown) => {
         console.warn('[OLYMPULSE Keirin] Using temporary procedural rigs:', err);
+        options.onLoadProgress?.(1, 'Velodrome Ready');
+        options.onAssetsReady?.();
       });
 
     this.renderer.domElement.addEventListener(
@@ -259,6 +266,18 @@ export class KeirinSceneController {
         );
         this.velodrome.updateShadowFocus(focusPose.x, focusPose.z);
       }
+
+      const crowdExcitement =
+        race.status === 'finished'
+          ? 0.95
+          : race.phase === 'sprint'
+            ? 0.72
+            : race.phase === 'derny-exit'
+              ? 0.45
+              : race.status === 'running'
+                ? 0.25
+                : 0.1;
+      this.velodrome.updateCrowd(now * 0.001, crowdExcitement);
 
       this.cameraRig.update(race, this.aspect, dtSec, KEIRIN_CONFIG);
       this.renderer.render(this.scene, this.camera);

@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 import type { RosterTeamId } from '../three/rosterModelSpec';
 import { StadiumSceneController } from '../three/StadiumSceneController';
 import type { RaceRenderSnapshot } from '../types/sprint';
+import { EventLoadingOverlay } from './EventLoadingOverlay';
 
 type ThreeSprintViewportProps = {
   renderSnapshotRef: RefObject<RaceRenderSnapshot>;
@@ -19,20 +20,35 @@ export const ThreeSprintViewport = ({
 }: ThreeSprintViewportProps) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [assetsReady, setAssetsReady] = useState(false);
+  const [hideLoader, setHideLoader] = useState(false);
+  const [loadProgress, setLoadProgress] = useState<number>(0);
+  const [loadLabel, setLoadLabel] = useState<string>('Initializing Stadium...');
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     let active = true;
+    let fadeTimer = 0;
     let controller: StadiumSceneController | null = null;
     try {
       controller = new StadiumSceneController({
         container,
         getSnapshot: () => renderSnapshotRef.current,
+        onLoadProgress: (fraction, label) => {
+          if (active) {
+            setLoadProgress(fraction);
+            setLoadLabel(label);
+          }
+        },
         onAssetsReady: () => {
           if (active) {
+            setLoadProgress(1);
+            setLoadLabel('Stadium Ready');
             setAssetsReady(true);
+            fadeTimer = window.setTimeout(() => {
+              if (active) setHideLoader(true);
+            }, 320);
           }
         },
         onPortraitsReady: (portraits) => {
@@ -51,23 +67,25 @@ export const ThreeSprintViewport = ({
 
     return () => {
       active = false;
+      window.clearTimeout(fadeTimer);
       controller?.dispose();
     };
   }, [onFallbackTo2D, onPortraitsReady, renderSnapshotRef]);
 
   return (
-    <div className={`relative w-full touch-none bg-slate-950 ${className}`}>
+    <div className={`relative w-full touch-none bg-[#080b10] ${className}`}>
       <div
         ref={containerRef}
         className="h-full w-full"
         aria-label="OLYMPULSE 3D Athletics Stadium"
       />
-      {!assetsReady && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-950/55">
-          <div className="rounded-lg border border-cyan-400/40 bg-slate-900/90 px-3 py-1.5 text-xs font-bold tracking-wide text-cyan-200 shadow-lg">
-            Loading 3D Athletes...
-          </div>
-        </div>
+      {!hideLoader && (
+        <EventLoadingOverlay
+          eventKind="sprint-100m"
+          progress={loadProgress}
+          stageLabel={loadLabel}
+          visible={!assetsReady}
+        />
       )}
     </div>
   );

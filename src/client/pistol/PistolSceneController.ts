@@ -42,6 +42,7 @@ type PistolControllerOptions = {
   /** Ms since the competition finished (drives the final celebration camera). */
   getFinalElapsedMs?: () => number | null;
   onFallbackTo2D: (reason: string) => void;
+  onLoadProgress?: (progress: { value: number; stage: string; ready: boolean }) => void;
 };
 
 /** Render layer of the athlete, bench and pistol (drawn by the athlete camera). */
@@ -92,6 +93,7 @@ export class PistolSceneController {
   private readonly container: HTMLElement;
   private readonly getState: () => PistolSessionState;
   private readonly onFallbackTo2D: (reason: string) => void;
+  private readonly onLoadProgress: ((progress: { value: number; stage: string; ready: boolean }) => void) | undefined;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
@@ -155,6 +157,8 @@ export class PistolSceneController {
     this.getCinematicElapsedMs = options.getCinematicElapsedMs ?? (() => null);
     this.getFinalElapsedMs = options.getFinalElapsedMs ?? (() => null);
     this.onFallbackTo2D = options.onFallbackTo2D;
+    this.onLoadProgress = options.onLoadProgress;
+    this.onLoadProgress?.({ value: 0.2, stage: 'Building 25m Indoor Range', ready: false });
 
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
@@ -217,7 +221,10 @@ export class PistolSceneController {
     this.athleteCamera = new THREE.PerspectiveCamera(30, this.aspect, 0.05, 80);
     this.athleteCamera.layers.set(ATHLETE_LAYER);
     if (this.getCompetition) {
+      this.onLoadProgress?.({ value: 0.65, stage: 'Loading Shooter Athlete', ready: false });
       this.requestAthlete(PLAYER_SHOOTER_ID);
+    } else {
+      this.onLoadProgress?.({ value: 1, stage: 'Range Ready', ready: true });
     }
 
     for (let i = 0; i < this.range.impactFlashes.length; i += 1) {
@@ -300,6 +307,9 @@ export class PistolSceneController {
     void this.ensureLoaded(id).then((athlete) => {
       if (athlete && this.requestedShooter === id) {
         this.athlete = athlete;
+      }
+      if (!this.preloadStarted) {
+        this.onLoadProgress?.({ value: 1, stage: 'Range Ready', ready: true });
       }
       this.preloadOthers();
     });

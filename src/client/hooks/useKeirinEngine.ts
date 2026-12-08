@@ -21,35 +21,14 @@ import type {
   RideParserState,
 } from '../keirin/types';
 import type { DifficultyId } from '../../shared/olympulse';
+import { KeirinAudioEngine } from '../keirin/keirinAudio';
+import {
+  loadSharedAudioVolumes,
+  subscribeSharedAudioVolumes,
+  toggleSharedAudioMute,
+} from '../services/audioPreferences';
 
 const HUD_SYNC_INTERVAL_MS = 40;
-
-const playKeirinTone = (
-  freq: number,
-  durationSec: number,
-  type: OscillatorType = 'triangle',
-  gainLevel = 0.07
-): void => {
-  try {
-    if (typeof window === 'undefined' || !('AudioContext' in window)) return;
-    const ctx = new window.AudioContext();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, ctx.currentTime);
-    gain.gain.setValueAtTime(gainLevel, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + durationSec);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + durationSec);
-    osc.onended = () => {
-      void ctx.close();
-    };
-  } catch {
-    // Audio cue optional in sandboxed WebViews
-  }
-};
 
 export type KeirinEngineBindings = {
   hud: KeirinHudSnapshot;
@@ -78,7 +57,9 @@ export const useKeirinEngine = (): KeirinEngineBindings => {
   const [selectedRiderId, setSelectedRiderId] = useState<string>(
     KEIRIN_ROSTER[1]?.id ?? 'rider-nova'
   );
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(
+    () => !loadSharedAudioVolumes().muted
+  );
   const [touchSteerValue, setTouchSteerValue] = useState(0);
 
   const [initialRace] = useState<KeirinRaceState>(() =>
@@ -102,7 +83,32 @@ export const useKeirinEngine = (): KeirinEngineBindings => {
   const rightKeyHeldRef = useRef(false);
   const touchSteerValRef = useRef(0);
   const activeSteerPointerRef = useRef<number | null>(null);
-  const soundRef = useRef(true);
+  const soundRef = useRef(!loadSharedAudioVolumes().muted);
+  const audioRef = useRef<KeirinAudioEngine | null>(null);
+
+  const getAudio = useCallback((): KeirinAudioEngine => {
+    if (!audioRef.current) {
+      audioRef.current = new KeirinAudioEngine();
+      audioRef.current.setMuted(!soundRef.current);
+    }
+    return audioRef.current;
+  }, []);
+
+  useEffect(() => {
+    return subscribeSharedAudioVolumes((next) => {
+      const enabled = !next.muted;
+      soundRef.current = enabled;
+      setSoundEnabled(enabled);
+      audioRef.current?.setMuted(next.muted);
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      audioRef.current?.dispose();
+      audioRef.current = null;
+    };
+  }, []);
 
   const syncHudNow = useCallback(() => {
     setHud(toKeirinHudSnapshot(raceStateRef.current));
@@ -120,12 +126,17 @@ export const useKeirinEngine = (): KeirinEngineBindings => {
   }, []);
 
   const toggleSound = useCallback(() => {
-    setSoundEnabled((prev) => {
-      const next = !prev;
-      soundRef.current = next;
-      return next;
-    });
-  }, []);
+    const nextVolumes = toggleSharedAudioMute();
+    const enabled = !nextVolumes.muted;
+    soundRef.current = enabled;
+    setSoundEnabled(enabled);
+    if (enabled) {
+      getAudio().unlock();
+      getAudio().setMuted(false);
+    } else {
+      audioRef.current?.setMuted(true);
+    }
+  }, [getAudio]);
 
   const selectDifficulty = useCallback(
     (id: DifficultyId) => {
@@ -141,9 +152,10 @@ export const useKeirinEngine = (): KeirinEngineBindings => {
         playerRiderId: selectedRiderId,
         seed: 101,
       });
+      if (soundRef.current) getAudio().playUiCue(500);
       syncHudNow();
     },
-    [selectedRiderId, syncHudNow]
+    [getAudio, selectedRiderId, syncHudNow]
   );
 
   const selectRider = useCallback(
@@ -160,9 +172,10 @@ export const useKeirinEngine = (): KeirinEngineBindings => {
         playerRiderId: riderId,
         seed: 101,
       });
+      if (soundRef.current) getAudio().playUiCue(520);
       syncHudNow();
     },
-    [selectedDifficultyId, syncHudNow]
+    [getAudio, selectedDifficultyId, syncHudNow]
   );
 
   const startRace = useCallback(
@@ -182,30 +195,36 @@ export const useKeirinEngine = (): KeirinEngineBindings => {
             seed,
           });
       if (soundRef.current) {
-        playKeirinTone(440, 0.1);
+        getAudio().playUiCue(460);
       }
       syncHudNow();
     },
-    [clearInputs, selectedDifficultyId, selectedRiderId, syncHudNow]
+    [clearInputs, getAudio, selectedDifficultyId, selectedRiderId, syncHudNow]
   );
 
   const skipIntro = useCallback(() => {
     clearInputs();
     raceStateRef.current = skipKeirinIntro(raceStateRef.current);
     if (soundRef.current) {
-      playKeirinTone(520, 0.08);
+      getAudio().playUiCue(540);
     }
     syncHudNow();
-  }, [clearInputs, syncHudNow]);
+  }, [clearInputs, getAudio, syncHudNow]);
 
   const togglePause = useCallback(() => {
     clearInputs();
     raceStateRef.current = toggleKeirinPause(raceStateRef.current);
+    if (raceStateRef.current.status === 'paused') {
+      audioRef.current?.silenceContinuous();
+    } else if (soundRef.current) {
+      getAudio().playUiCue(520);
+    }
     syncHudNow();
-  }, [clearInputs, syncHudNow]);
+  }, [clearInputs, getAudio, syncHudNow]);
 
   const resetToSetup = useCallback(() => {
     clearInputs();
+    audioRef.current?.silenceContinuous();
     parserRef.current = createInitialRideParserState();
     raceStateRef.current = createInitialKeirinRace({
       difficultyId: selectedDifficultyId,
@@ -285,14 +304,79 @@ export const useKeirinEngine = (): KeirinEngineBindings => {
 
       raceStateRef.current = nextRace;
 
-      if (soundRef.current) {
-        if (prevRace.status === 'countdown' && nextRace.status === 'running') {
-          playKeirinTone(880, 0.22, 'square', 0.08);
-        } else if (!prevRace.derny.exiting && nextRace.derny.exiting) {
-          playKeirinTone(660, 0.24, 'triangle', 0.08);
-        } else if (prevRace.status === 'running' && nextRace.status === 'finished') {
-          playKeirinTone(784, 0.28, 'triangle', 0.09);
+      if (soundRef.current && audioRef.current) {
+        const audio = audioRef.current;
+        const prevCountInt = Math.ceil(prevRace.countdownRemainingSec);
+        const nextCountInt = Math.ceil(nextRace.countdownRemainingSec);
+        if (
+          prevRace.status === 'countdown' &&
+          nextRace.status === 'countdown' &&
+          nextCountInt < prevCountInt &&
+          nextCountInt >= 1
+        ) {
+          audio.playCountdownStep(nextCountInt);
+        } else if (prevRace.status === 'countdown' && nextRace.status === 'running') {
+          audio.playStartSignal();
         }
+
+        if (!prevRace.derny.exiting && nextRace.derny.exiting) {
+          audio.playDernyExitCue();
+        }
+
+        const prevLap = Math.min(
+          KEIRIN_CONFIG.totalLaps,
+          Math.floor((prevRace.riders.find((r) => r.isPlayer)?.distanceMeters ?? 0) / KEIRIN_CONFIG.lapLengthMeters) + 1
+        );
+        const nextPlayer = nextRace.riders.find((r) => r.isPlayer);
+        const nextLap = Math.min(
+          KEIRIN_CONFIG.totalLaps,
+          Math.floor((nextPlayer?.distanceMeters ?? 0) / KEIRIN_CONFIG.lapLengthMeters) + 1
+        );
+        if (prevLap < KEIRIN_CONFIG.totalLaps && nextLap === KEIRIN_CONFIG.totalLaps && nextRace.status === 'running') {
+          audio.playLapBell();
+        }
+
+        const prevPlayer = prevRace.riders.find((r) => r.isPlayer);
+        if (
+          nextPlayer &&
+          nextPlayer.bumpTimerSec > 0 &&
+          (prevPlayer?.bumpTimerSec ?? 0) <= 0 &&
+          nextPlayer.contactReason
+        ) {
+          audio.playCollision(nextPlayer.contactReason, nextPlayer.lastContactSeverity);
+        }
+
+        if (
+          nextPlayer &&
+          !prevPlayer?.finished &&
+          nextPlayer.finished
+        ) {
+          audio.playFinish(nextPlayer.finishRank ?? 6);
+        } else if (prevRace.status === 'running' && nextRace.status === 'finished') {
+          audio.playFinish(nextPlayer?.finishRank ?? 6);
+        }
+
+        const excitement =
+          nextRace.status === 'finished'
+            ? 0.9
+            : nextRace.phase === 'sprint'
+              ? 0.75
+              : nextRace.phase === 'derny-exit'
+                ? 0.45
+                : 0.25;
+
+        audio.updateAmbience({
+          active:
+            nextRace.status === 'countdown' ||
+            nextRace.status === 'running',
+          excitement,
+          dernyActive:
+            nextRace.status === 'running' && !nextRace.derny.exited,
+          dernySpeedMps: nextRace.derny.speedMps,
+          effortMode: nextPlayer?.effortMode ?? 'coast',
+          playerSpeedMps: nextPlayer?.speedMps ?? 0,
+          dtSec: elapsedSec,
+        });
       }
 
       const discreteEvent =

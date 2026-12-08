@@ -28,6 +28,13 @@ export type BoxerInput = {
 export type MovementMode = 'free' | 'dodge' | 'weave' | 'recover';
 export type DefenceSide = 'left' | 'right';
 
+export type CameraMoveBasis = {
+  forwardX: number;
+  forwardZ: number;
+  rightX: number;
+  rightZ: number;
+};
+
 export type MovementConfig = {
   walkSpeed: number; // m/s at full input (forward); other directions scale from it
   /** M7 direction scales: stepping back and sideways is slower than pressing forward; circling a bit quicker. */
@@ -193,7 +200,13 @@ export class BoxerMovement {
     return this.restriction;
   }
 
-  update(dt: number, input: BoxerInput, oppX: number, oppZ: number): void {
+  update(
+    dt: number,
+    input: BoxerInput,
+    oppX: number,
+    oppZ: number,
+    cameraBasis?: CameraMoveBasis
+  ): void {
     const c = this.config;
     if (this.restriction && this.restriction.duration > 0) {
       this.restrictionLeft -= dt;
@@ -211,6 +224,7 @@ export class BoxerMovement {
     // boxer's right when facing (fx, fz), Y up: (-fz, fx). (Facing +Z, the model's left hand is at +X.)
     const rx = -fz;
     const rz = fx;
+    const dodgeAlign = cameraBasis && (rx * cameraBasis.rightX + rz * cameraBasis.rightZ < 0) ? -1 : 1;
 
     this.modeTime += dt;
     if (this.mode === 'dodge' && this.modeTime >= c.dodgeDuration) this.enter('recover');
@@ -223,8 +237,8 @@ export class BoxerMovement {
       this.enter('dodge');
       this.dodgeStartX = this.x;
       this.dodgeStartZ = this.z;
-      // dodge left = towards the boxer's left: -right
-      const s = input.dodge === 'left' ? -1 : 1;
+      // dodge left/right follows screen-consistent lateral side when cameraBasis is supplied
+      const s = (input.dodge === 'left' ? -1 : 1) * dodgeAlign;
       this.dodgeDirX = rx * s;
       this.dodgeDirZ = rz * s;
     } else if (canStartDefence && input.weave) {
@@ -238,20 +252,45 @@ export class BoxerMovement {
     // target velocity: normalised so diagonals are not faster
     let tvx = 0;
     let tvz = 0;
+    let circleFollowsOpp = false;
     if (this.mode === 'free' || this.mode === 'recover') {
       let f = clamp(input.forward, -1, 1);
       let s = clamp(input.strafe, -1, 1);
-      const mag = Math.hypot(f, s);
-      if (mag > 1) {
-        f /= mag;
-        s /= mag;
+      const rawMag = Math.hypot(f, s);
+      if (rawMag > 1) {
+        f /= rawMag;
+        s /= rawMag;
       }
       const speed = c.walkSpeed * moveScale * this.speedScale * (this.guarding ? c.guardSpeedScale : 1);
-      this.circling = !!input.circle && Math.abs(s) > 0.05;
-      const fScale = f < 0 ? c.backScale : 1;
-      const sScale = this.circling ? c.circleScale : c.lateralScale;
-      tvx = (fx * f * fScale + rx * s * sScale) * speed;
-      tvz = (fz * f * fScale + rz * s * sScale) * speed;
+
+      if (cameraBasis) {
+        let wx = cameraBasis.forwardX * f + cameraBasis.rightX * s;
+        let wz = cameraBasis.forwardZ * f + cameraBasis.rightZ * s;
+        const wLen = Math.hypot(wx, wz);
+        if (wLen > 1e-6) {
+          wx /= wLen;
+          wz /= wLen;
+        }
+        const alignOpp = wx * fx + wz * fz;
+        const dirScale =
+          alignOpp >= 0
+            ? c.lateralScale + (1 - c.lateralScale) * alignOpp
+            : c.lateralScale + (c.backScale - c.lateralScale) * -alignOpp;
+        const canCircle = !!input.circle && wLen > 0.05 && Math.abs(alignOpp) < 0.45;
+        this.circling = canCircle;
+        circleFollowsOpp = canCircle;
+        const effMag = Math.min(1, rawMag);
+        const effScale = canCircle ? c.circleScale : dirScale;
+        tvx = wx * effMag * effScale * speed;
+        tvz = wz * effMag * effScale * speed;
+      } else {
+        this.circling = !!input.circle && Math.abs(s) > 0.05;
+        circleFollowsOpp = this.circling && Math.abs(input.forward) < 0.05;
+        const fScale = f < 0 ? c.backScale : 1;
+        const sScale = this.circling ? c.circleScale : c.lateralScale;
+        tvx = (fx * f * fScale + rx * s * sScale) * speed;
+        tvz = (fz * f * fScale + rz * s * sScale) * speed;
+      }
     } else {
       this.circling = false;
     }
@@ -279,7 +318,7 @@ export class BoxerMovement {
         this.z += fz * step;
       }
       // circling keeps the distance: remove the outward drift of moving along a tangent (plain steps do drift)
-      if (this.circling && Math.abs(input.forward) < 0.05 && this.mode === 'free') {
+      if (circleFollowsOpp && this.mode === 'free') {
         const dx = this.x - oppX;
         const dz = this.z - oppZ;
         const d = Math.hypot(dx, dz) || 1;

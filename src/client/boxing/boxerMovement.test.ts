@@ -128,4 +128,27 @@ void describe('M2 boxer movement', () => {
     run(n, 0.3, input(), 0, 0);
     assert.ok(n.x >= DEFAULT_MOVEMENT.minSeparation - 1e-6, `separation kept ${n.x}`);
   });
+
+  void it('uses cameraBasis for consistent screen-relative movement even when facing the camera', () => {
+    // Camera at +Z looking toward -Z (screen forward = -Z, screen right = +X)
+    const camBasis = { forwardX: 0, forwardZ: -1, rightX: 1, rightZ: 0 };
+    // Fighter is at -Z facing +Z (facing the camera, opponent at (0, +1.5))
+    const fwd = new BoxerMovement(0, -1.0, 0);
+    for (let i = 0; i < 20; i++) {
+      fwd.update(1 / 60, input({ forward: 1 }), 0, 1.5, camBasis);
+    }
+    assert.ok(fwd.z < -1.0, `W moves toward camera-forward (-Z), got z=${fwd.z}`);
+
+    const right = new BoxerMovement(0, -1.0, 0);
+    for (let i = 0; i < 20; i++) {
+      right.update(1 / 60, input({ strafe: 1 }), 0, 1.5, camBasis);
+    }
+    assert.ok(right.x > 0, `D moves toward camera-right (+X), got x=${right.x}`);
+
+    // Boxer still faces the opponent (+Z) while moving camera-relative
+    let err = Math.atan2(0 - right.x, 1.5 - right.z) - right.yaw;
+    while (err > Math.PI) err -= Math.PI * 2;
+    while (err < -Math.PI) err += Math.PI * 2;
+    assert.ok(Math.abs(err) < 0.25, `facing opponent maintained, err=${err}`);
+  });
 });

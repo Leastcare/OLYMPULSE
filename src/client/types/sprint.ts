@@ -67,6 +67,8 @@ export type RacerState = {
   // Phase 2: Stamina & strategic effort
   stamina: number;
   isExhausted: boolean;
+  lastSprintHoldAtMs?: number | null;
+  tapFatigue?: number;
 
   // Phase 3: Final burst timing
   burstCharge: number;

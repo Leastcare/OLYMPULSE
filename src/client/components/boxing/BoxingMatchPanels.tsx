@@ -7,6 +7,9 @@ import { MEDAL_LABEL } from '../../boxing/boxingTournament';
 import type { BoxingTournament, Medal, TournamentMatch } from '../../boxing/boxingTournament';
 import { character } from '../../boxing/boxingRoster';
 import { formatClock, methodText, totalsOf } from '../../boxing/boxingFormat';
+import type { LeaderboardSaveState } from '../../hooks/useLeaderboardSubmit';
+import { LeaderboardSaveBadge } from '../LeaderboardSaveBadge';
+import { OlympulseLogo } from '../OlympulseLogo';
 
 /** Plain snapshot of the match polled by the view (5 Hz). */
 export type MatchView = {
@@ -109,13 +112,16 @@ const MatchRow = ({ t, m, next }: { t: BoxingTournament; m: TournamentMatch; nex
   </div>
 );
 
-export const Bracket = ({ t, onFight, onNewTournament, onMenu, extra }: { t: BoxingTournament; onFight: () => void; onNewTournament: () => void; onMenu: () => void; extra?: ReactNode }) => {
+export const Bracket = ({ t, onFight, onNewTournament, onMenu, onLeaderboard, extra }: { t: BoxingTournament; onFight: () => void; onNewTournament: () => void; onMenu: () => void; onLeaderboard?: (() => void) | undefined; extra?: ReactNode }) => {
   const next = t.playerMatch();
   const medal = t.medal(t.playerId);
   const col = (r: string) => t.matches.filter((m) => m.round === r);
   return (
     <Panel label="bracket" wide>
-      <p className="text-[10px] font-black uppercase tracking-[0.3em] text-[#d4a72c]">Reddit Boxing Championship · bracket</p>
+      <div className="flex items-center gap-2">
+        <OlympulseLogo variant="emblem" className="h-6 w-6" />
+        <p className="text-[10px] font-black uppercase tracking-[0.3em] text-[#d4a72c]">OLYMPULSE Boxing Championship · bracket</p>
+      </div>
       <div className="mt-2 grid grid-cols-3 gap-2">
         {['QF', 'SF', 'F'].map((r) => (
           <div key={r} className="flex flex-col justify-around gap-1.5">
@@ -145,9 +151,16 @@ export const Bracket = ({ t, onFight, onNewTournament, onMenu, extra }: { t: Box
           {extra}
           <p className="text-[9px] text-slate-500">AI-vs-AI bouts are simulated. Progress lasts for this session only.</p>
         </div>
-        <button type="button" data-control="bracket-menu" className={ghostBtn} onClick={onMenu}>
-          Boxing menu
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onLeaderboard && (
+            <button type="button" data-control="boxing-leaderboard" className="cursor-pointer border border-[#d4a72c]/55 bg-[#151c28] px-3 py-2 text-[10px] font-black uppercase tracking-wider text-[#e5b842] hover:border-[#d4a72c]" onClick={onLeaderboard}>
+              Records
+            </button>
+          )}
+          <button type="button" data-control="bracket-menu" className={ghostBtn} onClick={onMenu}>
+            Boxing menu
+          </button>
+        </div>
       </div>
     </Panel>
   );
@@ -181,7 +194,7 @@ const StatRow = ({ label, a, b }: { label: string; a: string | number; b: string
   </tr>
 );
 
-export const ResultScreen = ({ m, red, blue, redName, blueName, stage, progression, medal, canRematch, onRematch, onContinue, onMenu }: {
+export const ResultScreen = ({ m, red, blue, redName, blueName, stage, progression, medal, canRematch, saveState, onRetrySave, onOpenLeaderboard, onRematch, onContinue, onMenu }: {
   m: MatchView; red: ConditionSnapshot | null; blue: ConditionSnapshot | null; redName: string; blueName: string;
   /** Tournament stage label ('' for exhibition). */
   stage: string;
@@ -189,6 +202,9 @@ export const ResultScreen = ({ m, red, blue, redName, blueName, stage, progressi
   progression: string;
   medal: Medal | null;
   canRematch: boolean;
+  saveState?: LeaderboardSaveState | undefined;
+  onRetrySave?: (() => void) | undefined;
+  onOpenLeaderboard?: (() => void) | undefined;
   onRematch: () => void;
   onContinue: (() => void) | null;
   onMenu: () => void;
@@ -202,14 +218,17 @@ export const ResultScreen = ({ m, red, blue, redName, blueName, stage, progressi
   return (
     <Panel label="result" wide>
       <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <p className="text-[10px] font-black uppercase tracking-[0.3em] text-[#d4a72c]">{stage || 'Exhibition bout'} · {m.cards[0]?.length ?? 0} round(s) · {formatClock(m.fightSeconds)} fought</p>
-          <p className={`text-2xl font-black uppercase leading-tight ${r.winner ? (won ? 'text-emerald-300' : 'text-red-300') : 'text-white'}`} data-result={r.winner ? (won ? 'victory' : 'defeat') : 'draw'}>
-            {r.winner ? (won ? 'Victory' : 'Defeat') : 'Draw'}
-          </p>
-          <p className="text-xs font-bold" data-method={r.method}>
-            {r.winner ? `${r.winner === 'red' ? redName : blueName} defeats ${r.winner === 'red' ? blueName : redName}` : 'No winner on the cards'} · {methodText(r)}
-          </p>
+        <div className="flex items-start gap-2.5">
+          <OlympulseLogo variant="emblem" className="mt-0.5 h-8 w-8" />
+          <div>
+            <p className="text-[10px] font-black uppercase tracking-[0.3em] text-[#d4a72c]">{stage || 'Exhibition bout'} · {m.cards[0]?.length ?? 0} round(s) · {formatClock(m.fightSeconds)} fought</p>
+            <p className={`text-2xl font-black uppercase leading-tight ${r.winner ? (won ? 'text-emerald-300' : 'text-red-300') : 'text-white'}`} data-result={r.winner ? (won ? 'victory' : 'defeat') : 'draw'}>
+              {r.winner ? (won ? 'Victory' : 'Defeat') : 'Draw'}
+            </p>
+            <p className="text-xs font-bold" data-method={r.method}>
+              {r.winner ? `${r.winner === 'red' ? redName : blueName} defeats ${r.winner === 'red' ? blueName : redName}` : 'No winner on the cards'} · {methodText(r)}
+            </p>
+          </div>
         </div>
         <div className="text-right">
           {progression && <p className="text-[11px] font-black uppercase text-white" data-progression="">{progression}</p>}
@@ -241,6 +260,14 @@ export const ResultScreen = ({ m, red, blue, redName, blueName, stage, progressi
           <Scorecards cards={m.cards} redName={redName} blueName={blueName} />
         </div>
       </div>
+      {saveState && (
+        <LeaderboardSaveBadge
+          sport="boxing"
+          state={saveState}
+          onRetry={onRetrySave}
+          onOpenLeaderboard={onOpenLeaderboard}
+        />
+      )}
       <div className="mt-3 flex flex-wrap gap-2">
         {onContinue && (
           <button type="button" data-control="next-match" className={goldBtn} onClick={onContinue}>
@@ -250,6 +277,11 @@ export const ResultScreen = ({ m, red, blue, redName, blueName, stage, progressi
         <button type="button" data-control="rematch" className={ghostBtn} disabled={!canRematch} onClick={onRematch} title={canRematch ? 'Fight the same bout again' : 'Tournament bouts cannot be replayed'}>
           Rematch
         </button>
+        {onOpenLeaderboard && (
+          <button type="button" data-control="boxing-leaderboard" className="cursor-pointer border border-[#d4a72c]/55 bg-[#151c28] px-3 py-2 text-[11px] font-black uppercase tracking-wider text-[#e5b842] hover:border-[#d4a72c]" onClick={onOpenLeaderboard}>
+            Records
+          </button>
+        )}
         <button type="button" data-control="to-menu" className={ghostBtn} onClick={onMenu}>
           Boxing hub
         </button>
@@ -258,7 +290,7 @@ export const ResultScreen = ({ m, red, blue, redName, blueName, stage, progressi
   );
 };
 
-export const TournamentSummary = ({ t, onNew, onMenu }: { t: BoxingTournament; onNew: () => void; onMenu: () => void }) => {
+export const TournamentSummary = ({ t, onNew, onMenu, onLeaderboard }: { t: BoxingTournament; onNew: () => void; onMenu: () => void; onLeaderboard?: (() => void) | undefined }) => {
   const champion = t.entrant(t.match('F')?.winner ?? null);
   const medalists = t.entrants
     .map((e) => ({ e, m: t.medal(e.id) }))
@@ -276,10 +308,15 @@ export const TournamentSummary = ({ t, onNew, onMenu }: { t: BoxingTournament; o
           </p>
         ))}
       </div>
-      <div className="mt-3 flex gap-2">
+      <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" data-control="new-tournament" className={goldBtn} onClick={onNew}>
           New tournament
         </button>
+        {onLeaderboard && (
+          <button type="button" data-control="boxing-leaderboard" className="cursor-pointer border border-[#d4a72c]/55 bg-[#151c28] px-3 py-2 text-[11px] font-black uppercase tracking-wider text-[#e5b842] hover:border-[#d4a72c]" onClick={onLeaderboard}>
+            Records
+          </button>
+        )}
         <button type="button" data-control="to-menu" className={ghostBtn} onClick={onMenu}>
           Boxing hub
         </button>

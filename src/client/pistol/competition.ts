@@ -85,8 +85,8 @@ const createIdleRound = (
 });
 
 /**
- * Starts a brand-new round (fresh targets, new duration). `runCount` keeps
- * increasing so the scene clears the previous round's bullet marks.
+ * Starts a brand-new round (fresh targets, new duration, centred aim). `runCount`
+ * keeps increasing so the scene clears the previous round's bullet marks.
  */
 const createRound = (
   roundIndex: number,
@@ -97,7 +97,6 @@ const createRound = (
       getPistolRoundConfig(roundIndex),
       previous.viewAspect
     ),
-    aim: previous.aim,
     runCount: previous.runCount,
   });
 

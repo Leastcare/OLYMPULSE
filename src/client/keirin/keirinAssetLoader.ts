@@ -6,7 +6,10 @@ import dernyUrl from '../assets/models/keirin_derny.glb';
 import trackBikeUrl from '../assets/models/keirin_track_bike.glb';
 import solarCharacterUrl from '../assets/models/solar_athlete.glb';
 import type { MixamoClipName } from '../three/mixamoAnimationMap.ts';
-import { loadMixamoAssets } from '../three/mixamoAssetLoader.ts';
+import {
+  loadMixamoAssets,
+  type AssetLoadProgressHandler,
+} from '../three/mixamoAssetLoader.ts';
 
 export type KeirinAssetBundle = {
   charactersByRiderId: ReadonlyMap<string, THREE.Group>;
@@ -18,17 +21,45 @@ export type KeirinAssetBundle = {
 
 let cachedKeirinBundlePromise: Promise<KeirinAssetBundle> | null = null;
 
-const loadAllKeirinAssets = async (): Promise<KeirinAssetBundle> => {
+const loadAllKeirinAssets = async (
+  onProgress?: AssetLoadProgressHandler
+): Promise<KeirinAssetBundle> => {
   const loader = new GLTFLoader();
+  const fractions = [0, 0, 0, 0, 0, 0];
+  const emit = (label: string) => {
+    if (!onProgress) return;
+    const avg = fractions.reduce((a, b) => a + b, 0) / fractions.length;
+    onProgress(Math.min(0.94, avg * 0.94), label);
+  };
+  const trackUrl = (idx: number, url: string, label: string) =>
+    loader
+      .loadAsync(url, (evt) => {
+        if (evt.lengthComputable && evt.total > 0) {
+          fractions[idx] = Math.min(1, evt.loaded / evt.total);
+          emit(label);
+        }
+      })
+      .then((gltf) => {
+        fractions[idx] = 1;
+        emit(label);
+        return gltf;
+      });
+
+  emit('Loading Velodrome & Cyclists...');
   const [mixamoBundle, apexGltf, solarGltf, bikeGltf, dernyGltf, helmetGltf] =
     await Promise.all([
-      loadMixamoAssets(),
-      loader.loadAsync(apexCharacterUrl),
-      loader.loadAsync(solarCharacterUrl),
-      loader.loadAsync(trackBikeUrl),
-      loader.loadAsync(dernyUrl),
-      loader.loadAsync(aeroHelmetUrl),
+      loadMixamoAssets((f, lbl) => {
+        fractions[0] = f;
+        emit(lbl);
+      }),
+      trackUrl(1, apexCharacterUrl, 'Loading Velodrome Riders...'),
+      trackUrl(2, solarCharacterUrl, 'Loading Velodrome Riders...'),
+      trackUrl(3, trackBikeUrl, 'Preparing Track Bikes...'),
+      trackUrl(4, dernyUrl, 'Preparing Derny Pacer...'),
+      trackUrl(5, aeroHelmetUrl, 'Preparing Aero Gear...'),
     ]);
+
+  onProgress?.(0.97, 'Assembling Velodrome Scene...');
 
   const charactersByRiderId = new Map<string, THREE.Group>();
   const voltScene = mixamoBundle.charactersByTeam.get('volt');
@@ -56,12 +87,17 @@ const loadAllKeirinAssets = async (): Promise<KeirinAssetBundle> => {
  * Loads shared MPFB2 characters (reusing cached 100m Dash GLBs without duplication)
  * plus the 5 Keirin-specific GLBs cleanly in parallel.
  */
-export const loadKeirinAssets = async (): Promise<KeirinAssetBundle> => {
+export const loadKeirinAssets = async (
+  onProgress?: AssetLoadProgressHandler
+): Promise<KeirinAssetBundle> => {
   if (cachedKeirinBundlePromise) {
+    void cachedKeirinBundlePromise.then(() => {
+      onProgress?.(1, 'Velodrome Ready');
+    });
     return cachedKeirinBundlePromise;
   }
 
-  const promise = loadAllKeirinAssets().catch((err: unknown) => {
+  const promise = loadAllKeirinAssets(onProgress).catch((err: unknown) => {
     cachedKeirinBundlePromise = null;
     throw err instanceof Error
       ? err

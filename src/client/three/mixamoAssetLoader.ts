@@ -20,6 +20,14 @@ export type MixamoAssetBundle = {
   clipsByName: ReadonlyMap<MixamoClipName, THREE.AnimationClip>;
 };
 
+export type AssetLoadProgressHandler = (fraction: number, label: string) => void;
+
+const ROSTER_ANIM_VERSION = 'fall1';
+const versionedAnimUrl = (url: string): string =>
+  url.startsWith('data:') || url.startsWith('blob:')
+    ? url
+    : `${url}${url.includes('?') ? '&' : '?'}v=${ROSTER_ANIM_VERSION}`;
+
 let cachedAssetsPromise: Promise<MixamoAssetBundle> | null = null;
 
 const isMixamoClipName = (name: string): name is MixamoClipName => {
@@ -59,16 +67,46 @@ const extractClipsByName = (
 };
 
 const loadPrimaryRosterAssets = async (
-  loader: GLTFLoader
+  loader: GLTFLoader,
+  onProgress?: AssetLoadProgressHandler
 ): Promise<MixamoAssetBundle> => {
+  const urls = [
+    voltCharacterUrl,
+    novaCharacterUrl,
+    terraCharacterUrl,
+    aetherCharacterUrl,
+    versionedAnimUrl(rosterAnimationsUrl),
+  ];
+  const progressMap = urls.map(() => 0);
+  const emit = (label: string) => {
+    if (!onProgress) return;
+    const sum = progressMap.reduce((acc, v) => acc + v, 0);
+    onProgress(Math.min(0.92, (sum / urls.length) * 0.92), label);
+  };
+
+  const trackLoad = (idx: number, url: string, label: string) =>
+    loader.loadAsync(url, (evt) => {
+      if (evt.lengthComputable && evt.total > 0) {
+        progressMap[idx] = Math.min(1, evt.loaded / evt.total);
+        emit(label);
+      }
+    }).then((gltf) => {
+      progressMap[idx] = 1;
+      emit(label);
+      return gltf;
+    });
+
+  emit('Loading Athlete Models...');
   const [voltGltf, novaGltf, terraGltf, aetherGltf, animGltf] =
     await Promise.all([
-      loader.loadAsync(voltCharacterUrl),
-      loader.loadAsync(novaCharacterUrl),
-      loader.loadAsync(terraCharacterUrl),
-      loader.loadAsync(aetherCharacterUrl),
-      loader.loadAsync(rosterAnimationsUrl),
+      trackLoad(0, urls[0] ?? voltCharacterUrl, 'Loading Athlete Models...'),
+      trackLoad(1, urls[1] ?? novaCharacterUrl, 'Loading Athlete Models...'),
+      trackLoad(2, urls[2] ?? terraCharacterUrl, 'Loading Athlete Models...'),
+      trackLoad(3, urls[3] ?? aetherCharacterUrl, 'Loading Athlete Models...'),
+      trackLoad(4, urls[4] ?? rosterAnimationsUrl, 'Preparing Sprint Animations...'),
     ]);
+
+  onProgress?.(0.95, 'Validating Skeletons & Arena...');
 
   const rosterEntries: readonly {
     team: RosterTeamId;
@@ -137,19 +175,25 @@ const loadXbotFallbackAssets = async (
   };
 };
 
-export const loadMixamoAssets = async (): Promise<MixamoAssetBundle> => {
+export const loadMixamoAssets = async (
+  onProgress?: AssetLoadProgressHandler
+): Promise<MixamoAssetBundle> => {
   if (cachedAssetsPromise) {
+    void cachedAssetsPromise.then(() => {
+      onProgress?.(1, 'Stadium Ready');
+    });
     return cachedAssetsPromise;
   }
 
   const loader = new GLTFLoader();
 
-  const loadPromise = loadPrimaryRosterAssets(loader)
+  const loadPromise = loadPrimaryRosterAssets(loader, onProgress)
     .catch((rosterError: unknown) => {
       console.warn(
         '[OLYMPULSE] Realistic athlete roster unavailable; loading X Bot fallback:',
         rosterError
       );
+      onProgress?.(0.5, 'Loading Fallback Athletes...');
       return loadXbotFallbackAssets(loader);
     })
     .catch((err: unknown) => {

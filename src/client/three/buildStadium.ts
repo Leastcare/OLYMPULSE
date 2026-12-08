@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { RaceRenderSnapshot } from '../types/sprint';
+import { stampEmblemOnTexture } from './brandCanvas.ts';
 import { STADIUM_PALETTE } from './palette.ts';
 
 export const TRACK_LENGTH_METERS = 100;
@@ -100,6 +101,7 @@ export type StadiumResources = {
   finishTapeMaterial: THREE.MeshBasicMaterial;
   updateFinishTape: (state: FinishTapeState) => void;
   updateShadowFocus: (focusZ: number) => void;
+  updateCrowd: (timeSec: number, excitement: number) => void;
   dispose: () => void;
 };
 
@@ -323,13 +325,14 @@ export const buildStadium = (): StadiumResources => {
       ctx.fillRect(0, 0, w, 10);
       ctx.fillRect(0, h - 10, w, 10);
       ctx.fillStyle = '#f8fafc';
-      ctx.font = 'bold 42px sans-serif';
+      ctx.font = 'bold 28px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('OLYMPULSE • 100M FINISH', w / 2, h / 2 + 2);
+      ctx.fillText('OLYMPULSE • 100M FINISH', w / 2 + 28, h / 2 + 2);
     },
     tracker
   );
+  stampEmblemOnTexture(finishBannerTex, 14, 21, 54);
   const finishBannerMat = trackMat(
     new THREE.MeshBasicMaterial({ map: finishBannerTex }),
     tracker
@@ -345,7 +348,7 @@ export const buildStadium = (): StadiumResources => {
 
   const finishTapeMaterial = trackMat(
     new THREE.MeshBasicMaterial({
-      color: 0xf8fafc,
+      color: 0xdc2626,
       transparent: true,
       opacity: 1,
     }),
@@ -353,7 +356,7 @@ export const buildStadium = (): StadiumResources => {
   );
   const tapePostSpan = TRACK_WIDTH / 2 + 0.35;
   const halfTapeGeo = trackGeo(
-    new THREE.BoxGeometry(tapePostSpan, 0.065, 0.03),
+    new THREE.BoxGeometry(tapePostSpan, 0.075, 0.035),
     tracker
   );
 
@@ -491,12 +494,14 @@ export const buildStadium = (): StadiumResources => {
   );
   const signageGeo = trackGeo(new THREE.BoxGeometry(0.25, 0.95, 114), tracker);
 
-  // Far-side perimeter hoarding
+  // Far-side and near-side perimeter hoarding (outside lanes without blocking camera)
   const farSignage = new THREE.Mesh(signageGeo, signageMat);
   farSignage.position.set(-TRACK_WIDTH / 2 - 1.1, 0.48, -50);
-  root.add(farSignage);
+  const nearSignage = new THREE.Mesh(signageGeo, signageMat);
+  nearSignage.position.set(TRACK_WIDTH / 2 + 1.1, 0.48, -50);
+  root.add(farSignage, nearSignage);
 
-  // 9. Stepped Stadium Stands (Far side + Finish endzone)
+  // 9. Surrounding Stadium Bowl (Left, Right, Finish Endzone & Start Endzone Stands + Canopy + Scoreboard)
   const standConcreteMat = trackMat(
     new THREE.MeshLambertMaterial({ color: STADIUM_PALETTE.standConcrete }),
     tracker
@@ -509,46 +514,201 @@ export const buildStadium = (): StadiumResources => {
     new THREE.MeshLambertMaterial({ color: STADIUM_PALETTE.standSeatAccent }),
     tracker
   );
+  const roofMat = trackMat(
+    new THREE.MeshLambertMaterial({ color: 0x0f172a }),
+    tracker
+  );
 
-  for (let tier = 0; tier < 5; tier++) {
-    const tierGeo = trackGeo(
-      new THREE.BoxGeometry(1.7, 0.7 + tier * 0.65, 116),
-      tracker
-    );
-    const tierMesh = new THREE.Mesh(
-      tierGeo,
-      tier % 2 === 0 ? standConcreteMat : standTierMat
-    );
-    tierMesh.position.set(
-      -TRACK_WIDTH / 2 - 2.3 - tier * 1.65,
-      (0.7 + tier * 0.65) / 2,
-      -50
-    );
-    root.add(tierMesh);
+  const sideTiers = 6;
+  for (let tier = 0; tier < sideTiers; tier++) {
+    const h = 0.75 + tier * 0.68;
+    const tierGeo = trackGeo(new THREE.BoxGeometry(1.7, h, 126), tracker);
+    const mat = tier % 2 === 0 ? standConcreteMat : standTierMat;
+
+    // Left grandstand (-X)
+    const leftMesh = new THREE.Mesh(tierGeo, mat);
+    leftMesh.position.set(-TRACK_WIDTH / 2 - 2.3 - tier * 1.65, h / 2, -52);
+    root.add(leftMesh);
+
+    // Right grandstand (+X)
+    const rightMesh = new THREE.Mesh(tierGeo, mat);
+    rightMesh.position.set(TRACK_WIDTH / 2 + 2.3 + tier * 1.65, h / 2, -52);
+    root.add(rightMesh);
   }
 
-  // Orange top fascia stripe on far stand
-  const fasciaGeo = trackGeo(new THREE.BoxGeometry(0.4, 0.35, 116), tracker);
-  const fascia = new THREE.Mesh(fasciaGeo, standAccentMat);
-  fascia.position.set(-TRACK_WIDTH / 2 - 9.8, 3.6, -50);
-  root.add(fascia);
+  // Upper fascia stripes & cantilevered stadium roof canopies along both sides
+  const fasciaGeo = trackGeo(new THREE.BoxGeometry(0.4, 0.38, 126), tracker);
+  const canopyGeo = trackGeo(new THREE.BoxGeometry(10.5, 0.35, 126), tracker);
+  const leftFascia = new THREE.Mesh(fasciaGeo, standAccentMat);
+  leftFascia.position.set(-TRACK_WIDTH / 2 - 11.4, 4.45, -52);
+  const rightFascia = new THREE.Mesh(fasciaGeo, standAccentMat);
+  rightFascia.position.set(TRACK_WIDTH / 2 + 11.4, 4.45, -52);
+  const leftCanopy = new THREE.Mesh(canopyGeo, roofMat);
+  leftCanopy.position.set(-TRACK_WIDTH / 2 - 8.2, 8.2, -52);
+  leftCanopy.rotation.z = -0.14;
+  const rightCanopy = new THREE.Mesh(canopyGeo, roofMat);
+  rightCanopy.position.set(TRACK_WIDTH / 2 + 8.2, 8.2, -52);
+  rightCanopy.rotation.z = 0.14;
+  root.add(leftFascia, rightFascia, leftCanopy, rightCanopy);
 
-  // Endzone stepped stands behind finish line (Z = -112 .. -119)
-  for (let tier = 0; tier < 4; tier++) {
-    const endTierGeo = trackGeo(
-      new THREE.BoxGeometry(26, 0.8 + tier * 0.7, 1.8),
-      tracker
-    );
+  // Finish Endzone stepped stands behind lineup camera (Z = -113.5 .. -121.5)
+  const endTiers = 5;
+  for (let tier = 0; tier < endTiers; tier++) {
+    const h = 0.85 + tier * 0.72;
+    const endTierGeo = trackGeo(new THREE.BoxGeometry(32, h, 1.85), tracker);
     const endMesh = new THREE.Mesh(
       endTierGeo,
       tier % 2 === 0 ? standConcreteMat : standTierMat
     );
-    endMesh.position.set(
-      -2.5,
-      (0.8 + tier * 0.7) / 2,
-      -109 - tier * 1.8
-    );
+    endMesh.position.set(0, h / 2, -113.5 - tier * 1.85);
     root.add(endMesh);
+  }
+
+  // Start Endzone stepped stands behind wide camera (Z = +13.5 .. +19.5)
+  for (let tier = 0; tier < 4; tier++) {
+    const h = 0.8 + tier * 0.68;
+    const startTierGeo = trackGeo(new THREE.BoxGeometry(30, h, 1.8), tracker);
+    const startMesh = new THREE.Mesh(
+      startTierGeo,
+      tier % 2 === 0 ? standConcreteMat : standTierMat
+    );
+    startMesh.position.set(0, h / 2, 13.5 + tier * 1.8);
+    root.add(startMesh);
+  }
+
+  // Finish Endzone Stadium Jumbotron Scoreboard
+  const jumbotronTex = createCanvasTexture(
+    512,
+    192,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#080d17';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#d4a72c';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(8, 8, w - 16, h - 16);
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(16, 16, w - 32, 26);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('OLYMPULSE CHAMPIONSHIPS', w / 2, 29);
+      ctx.fillStyle = '#e5b842';
+      ctx.font = 'bold 30px sans-serif';
+      ctx.fillText('100M SPRINT FINAL', w / 2, 100);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = 'bold 22px sans-serif';
+      ctx.fillText('OLYMPULSE STADIUM • WORLD SERIES', w / 2, 152);
+    },
+    tracker
+  );
+  stampEmblemOnTexture(jumbotronTex, 20, 66, 60);
+  stampEmblemOnTexture(jumbotronTex, 432, 66, 60);
+  const jumbotronMat = trackMat(
+    new THREE.MeshBasicMaterial({ map: jumbotronTex }),
+    tracker
+  );
+  const jumbotronGeo = trackGeo(new THREE.BoxGeometry(11.5, 4.3, 0.5), tracker);
+  const jumbotron = new THREE.Mesh(jumbotronGeo, jumbotronMat);
+  jumbotron.position.set(0, 6.8, -122.2);
+  root.add(jumbotron);
+
+  // 9b. Instanced Crowd Spectators (3 lightweight animated wave batches across stands)
+  // Two-part human silhouette (tapered torso + head) in one merged BufferGeometry = 1 geometry, zero blocky look
+  const specTorsoGeo = new THREE.CylinderGeometry(0.14, 0.19, 0.48, 7);
+  specTorsoGeo.translate(0, 0.24, 0);
+  const specHeadGeo = new THREE.SphereGeometry(0.11, 7, 6);
+  specHeadGeo.translate(0, 0.59, 0);
+  const mergedPos: number[] = [];
+  const mergedNorm: number[] = [];
+  const mergedIdx: number[] = [];
+  let vOff = 0;
+  for (const part of [specTorsoGeo, specHeadGeo]) {
+    const posAttr = part.getAttribute('position');
+    const normAttr = part.getAttribute('normal');
+    const idxAttr = part.getIndex();
+    for (let i = 0; i < posAttr.count; i++) {
+      mergedPos.push(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
+      mergedNorm.push(normAttr.getX(i), normAttr.getY(i), normAttr.getZ(i));
+    }
+    if (idxAttr) {
+      for (let i = 0; i < idxAttr.count; i++) {
+        mergedIdx.push(idxAttr.getX(i) + vOff);
+      }
+    }
+    vOff += posAttr.count;
+    part.dispose();
+  }
+  const specGeo = trackGeo(new THREE.BufferGeometry(), tracker);
+  specGeo.setAttribute('position', new THREE.Float32BufferAttribute(mergedPos, 3));
+  specGeo.setAttribute('normal', new THREE.Float32BufferAttribute(mergedNorm, 3));
+  specGeo.setIndex(mergedIdx);
+
+  const specMat = trackMat(
+    new THREE.MeshLambertMaterial({ color: 0xffffff }),
+    tracker
+  );
+  const specPalette = [
+    new THREE.Color(0x1e293b),
+    new THREE.Color(0x334155),
+    new THREE.Color(0x475569),
+    new THREE.Color(0x0f766e),
+    new THREE.Color(0x1d4ed8),
+    new THREE.Color(0x9a3412),
+    new THREE.Color(0x7c2d12),
+    new THREE.Color(0xcbd5e1),
+    new THREE.Color(0x64748b),
+    new THREE.Color(0x991b1b),
+  ];
+
+  const specBatches: { x: number; y: number; z: number; yaw: number; color: THREE.Color }[][] = [[], [], []];
+  // Side stands spectators (start behind z = 3 so wide establishing camera has unobstructed view)
+  for (let tier = 0; tier < sideTiers; tier++) {
+    const ySeat = 0.75 + tier * 0.68;
+    const xLeft = -TRACK_WIDTH / 2 - 2.3 - tier * 1.65;
+    const xRight = TRACK_WIDTH / 2 + 2.3 + tier * 1.65;
+    for (let idx = 0; idx < 72; idx++) {
+      if ((tier * 19 + idx * 11) % 13 === 0) continue;
+      const zPos = 2.5 - idx * 1.55 - (tier % 2) * 0.5;
+      const bL = (tier + idx) % 3;
+      const bR = (tier + idx + 1) % 3;
+      const colL = specPalette[(tier * 7 + idx * 3) % specPalette.length] ?? specPalette[0];
+      const colR = specPalette[(tier * 11 + idx * 5) % specPalette.length] ?? specPalette[0];
+      if (colL) specBatches[bL]?.push({ x: xLeft, y: ySeat, z: zPos, yaw: Math.PI / 2, color: colL });
+      if (colR) specBatches[bR]?.push({ x: xRight, y: ySeat, z: zPos, yaw: -Math.PI / 2, color: colR });
+    }
+  }
+  // Finish endzone spectators
+  for (let tier = 0; tier < endTiers; tier++) {
+    const ySeat = 0.85 + tier * 0.72;
+    const zSeat = -113.5 - tier * 1.85;
+    for (let idx = 0; idx < 24; idx++) {
+      if ((tier + idx) % 7 === 0) continue;
+      const xPos = -14.5 + idx * 1.25 + (tier % 2) * 0.4;
+      const col = specPalette[(tier * 5 + idx * 9) % specPalette.length] ?? specPalette[0];
+      if (col) specBatches[(tier + idx) % 3]?.push({ x: xPos, y: ySeat, z: zSeat, yaw: 0, color: col });
+    }
+  }
+
+  const crowdBatches: THREE.InstancedMesh[] = [];
+  const dummySpec = new THREE.Object3D();
+  for (const list of specBatches) {
+    if (list.length === 0) continue;
+    const inst = new THREE.InstancedMesh(specGeo, specMat, list.length);
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (!s) continue;
+      dummySpec.position.set(s.x, s.y, s.z);
+      dummySpec.rotation.set(0, s.yaw, 0);
+      dummySpec.scale.set(1, 0.88 + ((i * 17) % 6) * 0.04, 1);
+      dummySpec.updateMatrix();
+      inst.setMatrixAt(i, dummySpec.matrix);
+      inst.setColorAt(i, s.color);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    root.add(inst);
+    crowdBatches.push(inst);
   }
 
   // 10. Four Floodlight Towers
@@ -620,6 +780,17 @@ export const buildStadium = (): StadiumResources => {
   coolFill.position.set(-18, 12, -65);
   root.add(coolFill);
 
+  const updateCrowd = (timeSec: number, excitement: number): void => {
+    const amp = 0.03 + Math.min(1, Math.max(0, excitement)) * 0.14;
+    const speed = 3.0 + excitement * 4.2;
+    for (let i = 0; i < crowdBatches.length; i++) {
+      const batch = crowdBatches[i];
+      if (batch) {
+        batch.position.y = Math.abs(Math.sin(timeSec * speed + i * 1.4)) * amp;
+      }
+    }
+  };
+
   const dispose = () => {
     for (const geo of tracker.geometries) {
       geo.dispose();
@@ -638,6 +809,7 @@ export const buildStadium = (): StadiumResources => {
     finishTapeMaterial,
     updateFinishTape,
     updateShadowFocus,
+    updateCrowd,
     dispose,
   };
 };

@@ -338,33 +338,45 @@ export const computeKeirinCameraTargets = (
   }
 
   if (race.phase === 'paced') {
-    // Paced broadcast shot: wider rear-3/4 angle framing pack + Derny + banked timber sweep
-    const curveBlend = clamp((pose.bankAngleRad - 0.21) / 0.48, 0, 1);
-    const camBack = (isCompactMobile ? 5.8 : 5.05) + portraitPull;
-    const camSide = 1.65 + curveBlend * 0.85;
-    const camHeight = isCompactMobile ? 2.48 : 2.22;
+    // Paced broadcast shot: rear-3/4 infield-biased angle framing player + pack + Derny along the track curve
+    const camBack = (isCompactMobile ? 6.0 : 5.25) + (isNarrowPortrait ? 0.55 : 0);
+    const camInward = isNarrowPortrait ? 0.25 : 0.65;
+    const camHeight = isNarrowPortrait ? 2.65 : isCompactMobile ? 2.45 : 2.25;
 
+    const backPose = sampleVelodromeTrack(
+      focusRider.distanceMeters - camBack,
+      focusRider.laneMeters,
+      cfg
+    );
+    const aheadPose = sampleVelodromeTrack(
+      focusRider.distanceMeters + (isNarrowPortrait ? 2.6 : 4.2),
+      focusRider.laneMeters,
+      cfg
+    );
     const dernyPose = sampleVelodromeTrack(
       race.derny.distanceMeters,
       race.derny.laneMeters,
       cfg
     );
+    const playerWeight = isNarrowPortrait ? 0.68 : 0.54;
+    const aheadWeight = isNarrowPortrait ? 0.22 : 0.32;
+    const dernyWeight = isNarrowPortrait ? 0.10 : 0.14;
     pos.set(
-      pose.x - pose.tangentX * camBack + pose.outwardX * camSide + pose.upX * camHeight,
-      pose.y - pose.tangentY * camBack + pose.outwardY * camSide + pose.upY * camHeight,
-      pose.z - pose.tangentZ * camBack + pose.outwardZ * camSide + pose.upZ * camHeight
+      backPose.x - backPose.outwardX * camInward + backPose.upX * camHeight,
+      Math.max(1.5, backPose.y - backPose.outwardY * camInward + backPose.upY * camHeight),
+      backPose.z - backPose.outwardZ * camInward + backPose.upZ * camHeight
     );
     look.set(
-      pose.x * 0.78 + dernyPose.x * 0.22 + pose.tangentX * 7.5 + pose.upX * 1.05,
-      pose.y * 0.78 + dernyPose.y * 0.22 + pose.upY * 1.05,
-      pose.z * 0.78 + dernyPose.z * 0.22 + pose.tangentZ * 7.5 + pose.upZ * 1.05
+      pose.x * playerWeight + aheadPose.x * aheadWeight + dernyPose.x * dernyWeight + pose.upX * 1.02,
+      pose.y * playerWeight + aheadPose.y * aheadWeight + dernyPose.y * dernyWeight + pose.upY * 1.02,
+      pose.z * playerWeight + aheadPose.z * aheadWeight + dernyPose.z * dernyWeight + pose.upZ * 1.02
     );
     return {
       stage: 'paced-pack',
       position: constrainCameraToVelodrome(pos, cfg),
       lookAt: look,
-      fov: (isCompactMobile ? 55 : 48) + portraitFovBoost,
-      rollRad: pose.bankAngleRad * 0.36,
+      fov: (isCompactMobile ? 55 : 48) + (isNarrowPortrait ? 8.5 : 0),
+      rollRad: pose.bankAngleRad * (isNarrowPortrait ? 0.22 : 0.32),
       shakeIntensity: 0,
     };
   }
@@ -383,60 +395,80 @@ export const computeKeirinCameraTargets = (
 
   if (isFinalSprintWindow) {
     const camBack =
-      (isCompactMobile ? 4.05 : 3.42) + portraitPull - sprintKick * 0.18 - speedBonus * 0.14;
-    const camHeight = isCompactMobile ? 1.88 : 1.56;
-    const camSide = 0.22;
+      (isNarrowPortrait ? 4.95 : isCompactMobile ? 4.35 : 3.75) -
+      sprintKick * 0.16 -
+      speedBonus * 0.12;
+    const camHeight = isNarrowPortrait ? 2.18 : isCompactMobile ? 1.95 : 1.68;
+    // Slight infield bias keeps outer-lane riders from blocking the player and avoids wall clamping on banked turns
+    const camInward = isNarrowPortrait ? 0.28 : 0.38;
+
+    const backPose = sampleVelodromeTrack(
+      focusRider.distanceMeters - camBack,
+      focusRider.laneMeters,
+      cfg
+    );
+    const aheadPose = sampleVelodromeTrack(
+      focusRider.distanceMeters + (isNarrowPortrait ? 2.3 : 3.5),
+      focusRider.laneMeters,
+      cfg
+    );
     pos.set(
-      pose.x - pose.tangentX * camBack + pose.outwardX * camSide + pose.upX * camHeight,
-      pose.y - pose.tangentY * camBack + pose.outwardY * camSide + pose.upY * camHeight,
-      pose.z - pose.tangentZ * camBack + pose.outwardZ * camSide + pose.upZ * camHeight
+      backPose.x - backPose.outwardX * camInward + backPose.upX * camHeight,
+      Math.max(1.4, backPose.y - backPose.outwardY * camInward + backPose.upY * camHeight),
+      backPose.z - backPose.outwardZ * camInward + backPose.upZ * camHeight
     );
     look.set(
-      pose.x + pose.tangentX * (9.8 + speedBonus * 1.4) + pose.upX * 1.02,
-      pose.y + pose.upY * 1.02,
-      pose.z + pose.tangentZ * (9.8 + speedBonus * 1.4) + pose.upZ * 1.02
+      pose.x * 0.66 + aheadPose.x * 0.34 + pose.upX * 0.98,
+      pose.y * 0.66 + aheadPose.y * 0.34 + pose.upY * 0.98,
+      pose.z * 0.66 + aheadPose.z * 0.34 + pose.upZ * 0.98
     );
     return {
       stage: 'final-sprint',
       position: constrainCameraToVelodrome(pos, cfg),
       lookAt: look,
       fov:
-        (isCompactMobile ? 56 : 50.5) +
-        portraitFovBoost +
-        speedBonus * 5.2 +
-        sprintKick * 2.4,
-      rollRad: pose.bankAngleRad * 0.45,
+        (isNarrowPortrait ? 64.5 : isCompactMobile ? 56 : 50.5) +
+        speedBonus * 4.2 +
+        sprintKick * 2.0,
+      rollRad: pose.bankAngleRad * (isNarrowPortrait ? 0.24 : 0.38),
       shakeIntensity: impactShake,
     };
   }
 
-  // Main Chase (Derny pulling off / midfield acceleration & positioning)
-  const camBack = (isCompactMobile ? 4.7 : 4.05) + portraitPull - accelSurge * 0.22;
-  const camHeight = isCompactMobile ? 2.18 : 1.84;
-  const camSide = race.derny.exiting ? 0.95 : 0.48;
-  const dernyPose = sampleVelodromeTrack(
-    race.derny.distanceMeters,
-    race.derny.laneMeters,
+  // Main Chase (Derny pulling off / midfield acceleration & positioning): always lock focus on player along curve
+  const camBack =
+    (isNarrowPortrait ? 5.35 : isCompactMobile ? 4.85 : 4.25) - accelSurge * 0.18;
+  const camHeight = isNarrowPortrait ? 2.38 : isCompactMobile ? 2.18 : 1.88;
+  const camInward = isNarrowPortrait ? 0.32 : 0.45;
+
+  const backPose = sampleVelodromeTrack(
+    focusRider.distanceMeters - camBack,
+    focusRider.laneMeters,
     cfg
   );
-  const dernyLookBias = race.derny.exiting ? 0.18 : 0;
+  const aheadPose = sampleVelodromeTrack(
+    focusRider.distanceMeters + (isNarrowPortrait ? 2.5 : 3.8),
+    focusRider.laneMeters,
+    cfg
+  );
 
   pos.set(
-    pose.x - pose.tangentX * camBack + pose.outwardX * camSide + pose.upX * camHeight,
-    pose.y - pose.tangentY * camBack + pose.outwardY * camSide + pose.upY * camHeight,
-    pose.z - pose.tangentZ * camBack + pose.outwardZ * camSide + pose.upZ * camHeight
+    backPose.x - backPose.outwardX * camInward + backPose.upX * camHeight,
+    Math.max(1.45, backPose.y - backPose.outwardY * camInward + backPose.upY * camHeight),
+    backPose.z - backPose.outwardZ * camInward + backPose.upZ * camHeight
   );
   look.set(
-    pose.x * (1 - dernyLookBias) + dernyPose.x * dernyLookBias + pose.tangentX * (9.0 + accelSurge * 1.2) + pose.upX * 1.08,
-    pose.y * (1 - dernyLookBias) + dernyPose.y * dernyLookBias + pose.upY * 1.08,
-    pose.z * (1 - dernyLookBias) + dernyPose.z * dernyLookBias + pose.tangentZ * (9.0 + accelSurge * 1.2) + pose.upZ * 1.08
+    pose.x * 0.64 + aheadPose.x * 0.36 + pose.upX * 1.0,
+    pose.y * 0.64 + aheadPose.y * 0.36 + pose.upY * 1.0,
+    pose.z * 0.64 + aheadPose.z * 0.36 + pose.upZ * 1.0
   );
   return {
     stage: 'main-chase',
     position: constrainCameraToVelodrome(pos, cfg),
     lookAt: look,
-    fov: (isCompactMobile ? 55.5 : 49) + portraitFovBoost + accelSurge * 3.4,
-    rollRad: pose.bankAngleRad * 0.42,
+    fov:
+      (isNarrowPortrait ? 63.5 : isCompactMobile ? 55.5 : 49) + accelSurge * 2.8,
+    rollRad: pose.bankAngleRad * (isNarrowPortrait ? 0.24 : 0.36),
     shakeIntensity: impactShake,
   };
 };
@@ -481,14 +513,14 @@ export class KeirinBroadcastCameraRig {
         target.stage === 'finish-line' || target.stage === 'winner-celebration';
       const posRate = isFinishingStage
         ? target.stage === 'finish-line'
-          ? 4.4
-          : 6.0
+          ? 4.8
+          : 6.2
         : race.status === 'running'
-          ? 7.4
-          : 4.0;
-      const lookRate = isFinishingStage ? 5.6 : race.status === 'running' ? 8.4 : 4.4;
-      const rollRate = 4.6;
-      const fovRate = 4.4;
+          ? 13.5
+          : 4.5;
+      const lookRate = isFinishingStage ? 6.0 : race.status === 'running' ? 15.5 : 5.0;
+      const rollRate = 5.4;
+      const fovRate = 5.2;
 
       const posAlpha = 1 - Math.exp(-posRate * dt);
       const lookAlpha = 1 - Math.exp(-lookRate * dt);

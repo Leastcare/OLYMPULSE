@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { stampEmblemOnTexture } from '../three/brandCanvas.ts';
 
 /**
  * Indoor Olympic shooting hall (procedural, no external assets) around the
@@ -147,9 +148,14 @@ export const buildArena = (): Arena => {
       512,
       512,
       (ctx) => {
-        ctx.fillStyle = '#8b93a1';
+        ctx.fillStyle = '#757e8e';
         ctx.fillRect(0, 0, 512, 512);
-        ctx.strokeStyle = 'rgba(40,46,58,0.55)';
+        // Dark acoustic lower panel + architectural concrete seams
+        ctx.fillStyle = '#333b4a';
+        ctx.fillRect(0, 340, 512, 172);
+        ctx.fillStyle = '#525c6e';
+        ctx.fillRect(0, 334, 512, 8);
+        ctx.strokeStyle = 'rgba(20,25,34,0.45)';
         ctx.lineWidth = 3;
         for (let y = 0; y <= 512; y += 128) {
           ctx.beginPath();
@@ -459,15 +465,79 @@ export const buildArena = (): Arena => {
   );
   seps.castShadow = true;
   root.add(seps);
-  // Side baffles along the range (replace the old 7 m black walls).
+  // Firing-line shooters apron behind z = 0
+  const apronMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x1b2230, roughness: 0.78 })
+  );
+  const apron = new THREE.Mesh(
+    track(new THREE.PlaneGeometry(12.2, 2.8)),
+    apronMat
+  );
+  apron.rotation.x = -Math.PI / 2;
+  apron.position.set(0, 0.002, 1.45);
+  apron.receiveShadow = true;
+  root.add(apron);
+
+  // Side baffles along the range with acoustic trim cap.
   const baffleGeo = track(new THREE.BoxGeometry(0.2, 1.2, 26));
   const baffleMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x3b4658, roughness: 0.8 })
+    new THREE.MeshStandardMaterial({ color: 0x3b4658, roughness: 0.75 })
   );
   for (const side of [-1, 1]) {
     const baffle = new THREE.Mesh(baffleGeo, baffleMat);
     baffle.position.set(side * 6.2, 0.6, -14);
     root.add(baffle);
+  }
+  // Vertical acoustic wall pilasters + side-wall range signage plaques
+  const pilasterGeo = track(new THREE.BoxGeometry(0.28, 8.2, 0.36));
+  const pilasterMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x2a3140,
+      roughness: 0.65,
+      metalness: 0.2,
+    })
+  );
+  const pilasterZs = [-22, -16, -10, -4, 2, 8];
+  const pilasters = new THREE.InstancedMesh(
+    pilasterGeo,
+    pilasterMat,
+    pilasterZs.length * 2
+  );
+  pilasterZs.forEach((z, idx) => {
+    pilasters.setMatrixAt(
+      idx * 2,
+      m.makeTranslation(-HALL.halfWidth + 0.14, 4.1, z)
+    );
+    pilasters.setMatrixAt(
+      idx * 2 + 1,
+      m.makeTranslation(HALL.halfWidth - 0.14, 4.1, z)
+    );
+  });
+  root.add(pilasters);
+
+  const sideSignTex = track(
+    canvasTexture(1024, 192, (ctx) => {
+      ctx.fillStyle = '#090d14';
+      ctx.fillRect(0, 0, 1024, 192);
+      ctx.fillStyle = '#d4a72c';
+      ctx.fillRect(0, 0, 1024, 10);
+      ctx.fillStyle = '#f97316';
+      ctx.fillRect(0, 182, 1024, 10);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '800 54px Arial, Helvetica, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('25m FINALS HALL  •  SILENCE DURING SERIES', 512, 114);
+    })
+  );
+  const sideSignMat = track(
+    new THREE.MeshBasicMaterial({ map: sideSignTex })
+  );
+  const sideSignGeo = track(new THREE.PlaneGeometry(11.5, 2.15));
+  for (const side of [-1, 1]) {
+    const sign = new THREE.Mesh(sideSignGeo, sideSignMat);
+    sign.rotation.y = -side * (Math.PI / 2);
+    sign.position.set(side * (HALL.halfWidth - 0.05), 6.2, -12);
+    root.add(sign);
   }
   // Videoboard above the target line.
   const boardTex = track(
@@ -477,14 +547,15 @@ export const buildArena = (): Arena => {
       ctx.fillStyle = '#f97316';
       ctx.fillRect(0, 0, 1024, 14);
       ctx.fillStyle = '#ffffff';
-      ctx.font = '900 96px Arial, Helvetica, sans-serif';
+      ctx.font = '900 88px Arial, Helvetica, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('OLYMPULSE', 512, 170);
+      ctx.fillText('OLYMPULSE', 610, 168);
       ctx.fillStyle = '#d4a72c';
-      ctx.font = '700 54px Arial, Helvetica, sans-serif';
-      ctx.fillText('25m RAPID FIRE PISTOL', 512, 270);
+      ctx.font = '700 48px Arial, Helvetica, sans-serif';
+      ctx.fillText('25m RAPID FIRE PISTOL', 610, 268);
     })
   );
+  stampEmblemOnTexture(boardTex, 48, 106, 176);
   const board = new THREE.Mesh(
     track(new THREE.PlaneGeometry(10, 3.75)),
     track(new THREE.MeshBasicMaterial({ map: boardTex }))
@@ -516,6 +587,7 @@ export const buildArena = (): Arena => {
         bodies,
         heads,
         seps,
+        pilasters,
       ]) {
         inst.dispose();
       }

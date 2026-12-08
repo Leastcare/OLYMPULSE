@@ -445,5 +445,21 @@ void describe('Stage 4C Final 3D Athletes, Sprint Biomechanics & Camera', () => 
     tape = stepFinishTapeState(tape, { ...secondCrossSnap, status: 'idle' }, 0.016);
     assert.equal(tape.broken, false);
     assert.equal(tape.fadeOpacity, 1);
+
+    // On mobile portrait, celebration camera keeps focus on the player's own athlete even if another lane won
+    const mobilePlayerFocusSnap: RaceRenderSnapshot = {
+      ...secondCrossSnap,
+      primaryRacerId: terraRacer.racerId,
+    };
+    const mobileFinishCam = computeBroadcastCameraTargets(
+      mobilePlayerFocusSnap,
+      390 / 844,
+      390,
+      { postFinishElapsedSec: 2.5 }
+    );
+    assert.ok(
+      Math.abs(mobileFinishCam.lookAt[0] - getLaneCenterX(3) * 0.95) < 0.15,
+      `Expected mobile finish camera to focus on player lane 3, got lookAt.x=${mobileFinishCam.lookAt[0]}`
+    );
   });
 });
